@@ -38,6 +38,12 @@
 - **EF 数据库模型约定下放到提供程序包**：新增 `CloudLModelConventionsExtension`；
   `UseCloudLPostgreSql` / `UseCloudLDm` 通过它挂载时间列类型约定，新增提供程序无需修改 `FrameworkDbContext`。
   核心保留按 `ProviderName` 的旧兜底分支以兼容直接调用 `UseNpgsql` / `UseDm` 的存量项目（下个 major 移除）。
+- **模板示例改为兼容两种 ORM 的写法**：`UserService` 的 `CreateAsync` / `UpdateAsync` / `DeleteAsync`
+  把多步数据库写入包进 `IUnitOfWork.ExecuteInTransactionAsync`，不再依赖 EF 的延迟提交语义；
+  刷新令牌/访问令牌的过期时间改用注入的 `TimeProvider`，不再直接读 `DateTimeOffset.UtcNow`。
+- **仓储契约注释对齐实现**：`IRepository` XML 文档现在明确写出 EF 跟踪 vs SqlSugar 即时 SQL 的写时机差异、
+  `FindSingleForUpdateAsync` 不保证数据库行锁、`DeleteByIdAsync` 在 SqlSugar 下不收集领域事件；
+  新增一组同一用例分别运行 EF 与 SqlSugar 的仓储契约测试（CRUD 往返与过期并发更新）。
 
 ### 修复
 
@@ -77,6 +83,8 @@
   不打算重试失败实体时，丢弃该实体/上下文即可；需要清理其待发事件可调用 `ClearDomainEvents()`。
 - EF 提交后领域事件处理器抛错仍会向调用方抛出（此时数据已提交，这是既有的“提交后分发”代价），但不再导致事务自动重放。
 - SqlSugar 提交后领域事件处理器里的新写入现在属于独立新事务并立即分发其领域事件；不再滞留在旧事务的延迟队列中。
+- 模板文件是复制式升级：现有业务项目若执行 `compare-template.ps1` 同步模板，会拿到 `UserService` 的事务化写法与
+  新增的 `TimeProvider` 构造参数（DI 会自动注入，无需手工注册）；不运行脚本不影响 NuGet 包的现有 API。
 
 ## [0.7.5] - 2026-09-30
 

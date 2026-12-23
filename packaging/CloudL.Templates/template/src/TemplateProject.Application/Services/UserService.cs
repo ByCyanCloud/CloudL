@@ -27,6 +27,7 @@ public class UserService : IUserService
     private readonly IRefreshTokenStore _refreshTokenStore;
     private readonly ILoginAttemptGuard _loginAttemptGuard;
     private readonly ILogger<UserService> _logger;
+    private readonly TimeProvider _timeProvider;
 
     public UserService(
         IUserRepository userRepository,
@@ -36,7 +37,8 @@ public class UserService : IUserService
         IPasswordHasher passwordHasher,
         IRefreshTokenStore refreshTokenStore,
         ILoginAttemptGuard loginAttemptGuard,
-        ILogger<UserService> logger)
+        ILogger<UserService> logger,
+        TimeProvider timeProvider)
     {
         _userRepository = userRepository;
         _roleRepository = roleRepository;
@@ -46,6 +48,7 @@ public class UserService : IUserService
         _refreshTokenStore = refreshTokenStore;
         _loginAttemptGuard = loginAttemptGuard;
         _logger = logger;
+        _timeProvider = timeProvider;
     }
 
     /// <inheritdoc />
@@ -83,30 +86,37 @@ public class UserService : IUserService
     /// <inheritdoc />
     public async Task<UserDto> CreateAsync(CreateUserDto input, CancellationToken cancellationToken = default)
     {
-        if (await _userRepository.ExistsAsync(user => user.UserName == input.UserName, cancellationToken).ConfigureAwait(false))
+        User? created = null;
+
+        // EF 与 SqlSugar 的写时机不同（跟踪后提交 vs 每次写立即执行）；多步写操作显式放进事务，
+        // 既保证原子性，也让模板切换 ORM 时不会变成多次独立提交。
+        await _unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            throw new BusinessConflictException("用户名已存在");
-        }
+            if (await _userRepository.ExistsAsync(user => user.UserName == input.UserName, token).ConfigureAwait(false))
+            {
+                throw new BusinessConflictException("用户名已存在");
+            }
 
-        if (!string.IsNullOrWhiteSpace(input.Email)
-            && await _userRepository.ExistsAsync(user => user.Email == input.Email, cancellationToken).ConfigureAwait(false))
-        {
-            throw new BusinessConflictException("邮箱已被注册");
-        }
+            if (!string.IsNullOrWhiteSpace(input.Email)
+                && await _userRepository.ExistsAsync(user => user.Email == input.Email, token).ConfigureAwait(false))
+            {
+                throw new BusinessConflictException("邮箱已被注册");
+            }
 
-        var user = new User(
-            code: input.UserName,
-            userName: input.UserName,
-            passwordHash: _passwordHasher.Hash(input.Password),
-            email: input.Email,
-            phoneNumber: input.PhoneNumber);
+            created = new User(
+                code: input.UserName,
+                userName: input.UserName,
+                passwordHash: _passwordHasher.Hash(input.Password),
+                email: input.Email,
+                phoneNumber: input.PhoneNumber);
 
-        await AssignRolesAsync(user, input.Roles, cancellationToken).ConfigureAwait(false);
+            await AssignRolesAsync(created, input.Roles, token).ConfigureAwait(false);
 
-        await _userRepository.AddAsync(user, cancellationToken).ConfigureAwait(false);
-        await _unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await _userRepository.AddAsync(created, token).ConfigureAwait(false);
+            await _unitOfWork.SaveChangesAsync(token).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
 
-        return await ReloadAsDtoAsync(user.Id, cancellationToken).ConfigureAwait(false);
+        return await ReloadAsDtoAsync(created!.Id, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -115,39 +125,48 @@ public class UserService : IUserService
         UpdateUserDto input,
         CancellationToken cancellationToken = default)
     {
-        var user = await _userRepository.GetByIdAsync(id, cancellationToken).ConfigureAwait(false)
-            ?? throw new NotFoundException("用户不存在");
+        User? updated = null;
 
-        if (user.RowVersion != input.RowVersion)
+        await _unitOfWork.ExecuteInTransactionAsync(async token =>
         {
-            throw new ConcurrencyConflictException("数据已被其他用户修改，请刷新后重试");
-        }
+            var user = await _userRepository.GetByIdAsync(id, token).ConfigureAwait(false)
+                ?? throw new NotFoundException("用户不存在");
 
-        if (!string.IsNullOrWhiteSpace(input.Email)
-            && !string.Equals(input.Email, user.Email, StringComparison.OrdinalIgnoreCase)
-            && await _userRepository.ExistsAsync(
-                item => item.Email == input.Email && item.Id != id,
-                cancellationToken).ConfigureAwait(false))
-        {
-            throw new BusinessConflictException("邮箱已被其他用户使用");
-        }
+            if (user.RowVersion != input.RowVersion)
+            {
+                throw new ConcurrencyConflictException("数据已被其他用户修改，请刷新后重试");
+            }
 
-        user.UpdateProfile(input.Email, input.PhoneNumber);
+            if (!string.IsNullOrWhiteSpace(input.Email)
+                && !string.Equals(input.Email, user.Email, StringComparison.OrdinalIgnoreCase)
+                && await _userRepository.ExistsAsync(
+                    item => item.Email == input.Email && item.Id != id,
+                    token).ConfigureAwait(false))
+            {
+                throw new BusinessConflictException("邮箱已被其他用户使用");
+            }
 
-        await _userRepository.UpdateAsync(user, cancellationToken).ConfigureAwait(false);
-        await _unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            user.UpdateProfile(input.Email, input.PhoneNumber);
 
-        return await ReloadAsDtoAsync(user.Id, cancellationToken).ConfigureAwait(false);
+            await _userRepository.UpdateAsync(user, token).ConfigureAwait(false);
+            await _unitOfWork.SaveChangesAsync(token).ConfigureAwait(false);
+            updated = user;
+        }, cancellationToken).ConfigureAwait(false);
+
+        return await ReloadAsDtoAsync(updated!.Id, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
-        var user = await _userRepository.GetByIdAsync(id, cancellationToken).ConfigureAwait(false)
-            ?? throw new NotFoundException("用户不存在");
+        await _unitOfWork.ExecuteInTransactionAsync(async token =>
+        {
+            var user = await _userRepository.GetByIdAsync(id, token).ConfigureAwait(false)
+                ?? throw new NotFoundException("用户不存在");
 
-        await _userRepository.DeleteAsync(user, cancellationToken).ConfigureAwait(false);
-        await _unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            await _userRepository.DeleteAsync(user, token).ConfigureAwait(false);
+            await _unitOfWork.SaveChangesAsync(token).ConfigureAwait(false);
+        }, cancellationToken).ConfigureAwait(false);
 
         await _refreshTokenStore.RevokeAllForUserAsync(id, cancellationToken).ConfigureAwait(false);
     }
@@ -257,18 +276,19 @@ public class UserService : IUserService
             user.OrganizationCode);
 
         var refreshToken = _jwtTokenService.GenerateRefreshToken();
+        var now = _timeProvider.GetUtcNow();
 
         await _refreshTokenStore.StoreAsync(
             refreshToken,
             user.Id,
-            DateTimeOffset.UtcNow.AddDays(_jwtTokenService.RefreshTokenExpirationDays),
+            now.AddDays(_jwtTokenService.RefreshTokenExpirationDays),
             cancellationToken).ConfigureAwait(false);
 
         return new LoginResponseDto
         {
             AccessToken = accessToken,
             RefreshToken = refreshToken,
-            ExpiresAt = DateTimeOffset.UtcNow.AddHours(_jwtTokenService.AccessTokenExpirationHours),
+            ExpiresAt = now.AddHours(_jwtTokenService.AccessTokenExpirationHours),
             User = user.Adapt<UserDto>()
         };
     }
