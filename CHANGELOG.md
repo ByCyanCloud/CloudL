@@ -80,6 +80,10 @@
   - `CloudL.Core` 程序集只保留 47 个公开类型的 `TypeForwardedTo`，并依赖上面四包；不再直接携带实现或 Mapster 依赖
   框架的 EF/SqlSugar/AspNetCore 包已改为只引用所需的最小子集；模板各层 csproj 改为按层引用拆分包，
   `Domain.Shared` / `Domain` / `Application.Contracts` 不再被迫带入 Mapster 或应用基础设施。
+- **从 `CloudL.AspNetCore` 拆出 `CloudL.AspNetCore.HttpClients`**：把 `HttpClientEntryOptions`、`HttpClientService`
+  与 `AddCloudLHttpClients` 的实际实现移到新包；原 `HttpClientService`/`HttpClientEntryOptions` 类型通过类型转发保留旧命名空间，
+  主包旧扩展方法仍保留并委托新入口（行为不变）。只需要 HTTP 客户端封装的宿主可直接引用新包并使用
+  `CloudL.AspNetCore.HttpClients.HttpClientServiceCollectionExtensions.AddCloudLHttpClients(...)`。
 
 ### 修复
 
@@ -134,9 +138,13 @@
   `CloudL.Core` 的类型转发解析到新程序集（需正常通过 NuGet 还原到新包）。程序集中不含真实类型是预期行为。
   若代码用 `Assembly.GetName().Name == "CloudL.Core"`、按程序集名扫描 `IRegister`/处理器/控制器，请改为扫描对应的新程序集或入口程序集。
   新模板的 csproj 是最小依赖示例；升级旧项目时建议运行 `compare-template.ps1` 后按需采纳（不强制）。
-- 四个新包是首次发布，尚未设置 ApiCompat 基线；首次发布后应为其补上 `PackageValidationBaselineVersion` 并启用包校验。
+- 新拆出的分包（`Domain.Shared` / `Domain` / `Application.Contracts` / `Application` / `AspNetCore.HttpClients`）是首次发布，
+  尚未设置 ApiCompat 基线；首次发布后应为其补上 `PackageValidationBaselineVersion` 并启用包校验。
   `CloudL.Core` 仍按旧基线校验类型转发兼容性；EF/AspNetCore/SqlSugar 等既有包因基线 0.7.2 的旧依赖引用解析不完整，
   发布前仍需把基线更新为当前已发布版本后再复核一次。
+- `CloudL.AspNetCore.HttpClients` 是增量拆包：继续引用 `CloudL.AspNetCore` 的项目无需改代码或 csproj；只有主动改为只引用
+  新包的宿主才需要改用 `CloudL.AspNetCore.HttpClients` 命名空间下的扩展入口。`typeof(HttpClientService).Assembly` 的
+  程序集名由 `CloudL.AspNetCore` 变为 `CloudL.AspNetCore.HttpClients`（依赖程序集名的反射代码需检查）。
 - 仓储 `GetPagedAsync` 的非法分页参数现在由框架先抛 `ArgumentOutOfRangeException`；模板服务层原本就会 clamp，
   正常请求不受影响，直接以编程方式调用仓储的代码需遵守 `pageIndex >= 1`、`1 <= pageSize <= 100`。
 

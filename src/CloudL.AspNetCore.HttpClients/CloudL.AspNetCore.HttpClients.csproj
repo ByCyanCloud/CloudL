@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <AssemblyName>CloudL.AspNetCore.HttpClients</AssemblyName>
+    <RootNamespace>CloudL</RootNamespace>
+    <PackageId>CloudL.AspNetCore.HttpClients</PackageId>
+    <Title>CloudL AspNetCore HttpClients</Title>
+    <Description>CloudL 第三方 HTTP 客户端封装：基于 IHttpClientFactory 的具名客户端、配置绑定与 IHttpClientService 默认实现。</Description>
+    <PackageTags>ddd;httpclient;aspnetcore;framework;cloudl</PackageTags>
+    <EnablePackageValidation>false</EnablePackageValidation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CloudL.Domain.Shared\CloudL.Domain.Shared.csproj" />
+    <ProjectReference Include="..\CloudL.Application.Contracts\CloudL.Application.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

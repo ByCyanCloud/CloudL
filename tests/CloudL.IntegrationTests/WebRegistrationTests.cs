@@ -66,6 +66,21 @@ public class WebRegistrationTests
     }
 
     [Fact]
+    public void HttpClientSplitPackage_Standalone_ShouldResolveService()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        CloudL.AspNetCore.HttpClients.HttpClientServiceCollectionExtensions.AddCloudLHttpClients(
+            services,
+            new ConfigurationBuilder().Build());
+
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IHttpClientService>());
+    }
+
+    [Fact]
     public void AddCloudLJwtAuthentication_Standalone_ShouldResolveTokenServiceWithItsOwnTimeProvider()
     {
         var configuration = new ConfigurationBuilder()

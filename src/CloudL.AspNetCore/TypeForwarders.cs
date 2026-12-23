@@ -1,0 +1,5 @@
+using System.Runtime.CompilerServices;
+
+// 从 CloudL.AspNetCore 抽离的实现类型仍保持原命名空间，通过类型转发兼容已编译的消费方。
+[assembly: TypeForwardedTo(typeof(CloudL.AspNetCore.Configuration.HttpClientEntryOptions))]
+[assembly: TypeForwardedTo(typeof(CloudL.AspNetCore.Infrastructure.Services.HttpClientService))]

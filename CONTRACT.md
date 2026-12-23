@@ -37,6 +37,8 @@
 `CloudL.Application.Contracts`（应用端口与分页 DTO）、`CloudL.Application`（事件分发/对象映射）。
 `CloudL.Core` 保留为**兼容元包**：程序集只含类型转发并依赖上述四包；旧项目不改引用仍可工作，新项目按层按需引用。
 程序集扫描/反射若依赖 `typeof(...).Assembly` 为 `CloudL.Core`，会变为指向对应拆分包，需要检查 `.csproj`/扫描代码。
+`CloudL.AspNetCore.HttpClients` 是从 `CloudL.AspNetCore` 抽出的独立模块（`HttpClientEntryOptions` / `HttpClientService` 类型转发保留旧名）；
+`CloudL.AspNetCore` 仍通过引用它提供 `AddCloudLHttpClients` 兼容入口，只需要 HTTP 客户端封装的宿主可单独引用新包。
 
 **以下属于实现，请通过上表的接口替换，而不是直接依赖**：
 `EfCoreRepository<,>`、`EfCoreUnitOfWork`、`Pbkdf2PasswordHasher`、`JwtTokenService`、`InMemoryRefreshTokenStore`、
@@ -144,7 +146,7 @@
 
 - 🔒 数据库约定与配置键 → 只在 major 动，且必须写迁移说明；
 - ⛔ 公开类型/成员/接口 → 由 ApiCompat 拦，破了就要在抑制文件里登记**理由**；
-- 行为契约 → 先改框架测试（246 个用例：242 通过 + 4 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
+- 行为契约 → 先改框架测试（248 个用例：244 通过 + 4 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
 - 模板生成的文件 → 改动要能被第 4 步的比对脚本发现（保持文件路径稳定，别随意重命名）；
 - 框架与模板**共同引用**的第三方包（如 `Serilog.AspNetCore`）→ 两边必须同步升级。
 

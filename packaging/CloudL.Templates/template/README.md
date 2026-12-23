@@ -30,7 +30,7 @@ Swagger：`http://localhost:10003/swagger`　健康检查：`http://localhost:10
 | `Domain` | 实体、值对象、仓储接口、领域事件 | `CloudL.Domain`（`AuditableEntity`/`ValueObject`/`IRepository`/`IDomainEvent`） |
 | `Application.Contracts` | DTO、服务接口 | `CloudL.Application.Contracts`（`PagedRequestDto`/`IPasswordHasher`/`ICurrentUser` 等契约） |
 | `Application` | 用例编排、DTO 映射、领域事件处理器 | `CloudL.Application`（领域事件分发、`AddCloudLApplication` 容器级映射 `ICloudLMapper`） |
-| `Infrastructure` | 业务侧基础设施（邮件、短信、第三方适配） | `CloudL.AspNetCore`（`IHttpClientService`/`IPasswordHasher` 实现） |
+| `Infrastructure` | 业务侧基础设施（邮件、短信、第三方适配） | `CloudL.AspNetCore`（聚合入口）/ `CloudL.AspNetCore.HttpClients`（`IHttpClientService` 实现） |
 | `EntityFrameworkCore` | `AppDbContext`、实体配置、**迁移** | `CloudL.EntityFrameworkCore`（`FrameworkDbContext`/仓储/配置基类） |
 | `HttpApi` | 控制器 | `CloudL.AspNetCore`（`BaseApiController`/统一响应/异常与验证） |
 | `Web` | 启动与配置 | `CloudL.AspNetCore`（`AddCloudLAspNetCore`/JWT/CORS/Swagger） |
