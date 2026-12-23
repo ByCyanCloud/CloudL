@@ -9,7 +9,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="CloudL.Core" />
     <PackageReference Include="CloudL.AspNetCore" />
   </ItemGroup>
 

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <AssemblyName>CloudL.Application</AssemblyName>
+    <RootNamespace>CloudL</RootNamespace>
+    <PackageId>CloudL.Application</PackageId>
+    <Title>CloudL Application</Title>
+    <Description>CloudL 应用层基础设施：领域事件分发与失败策略、容器级对象映射（ICloudLMapper）。</Description>
+    <PackageTags>ddd;application;events;mapping;framework;cloudl</PackageTags>
+    <EnablePackageValidation>false</EnablePackageValidation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Mapster" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CloudL.Application.Contracts\CloudL.Application.Contracts.csproj" />
+    <ProjectReference Include="..\CloudL.Domain\CloudL.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

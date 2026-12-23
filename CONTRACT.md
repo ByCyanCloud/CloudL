@@ -33,6 +33,11 @@
 | 配置 | `TimeOptions` / `JwtOptions` / `CorsOptions` / `PasswordHasherOptions` / `RateLimitOptions` / `LoginProtectionOptions` / `SensitiveDataLoggingOptions` / `HttpClients` |
 | 装配入口 | `AddCloudLAspNetCore()`（全量）或 `AddCloudLControllers()` 等按需入口 / `AddCloudLEntityFrameworkCore<TContext>()` / `UseCloudL*()` 系列 / `UseCloudLPostgreSql()` 或 `UseCloudLSqlServer()` |
 
+**拆分后的包归属**：`CloudL.Domain.Shared`（常量/异常/时间/持久化标记）、`CloudL.Domain`（实体/值对象/事件与仓储契约）、
+`CloudL.Application.Contracts`（应用端口与分页 DTO）、`CloudL.Application`（事件分发/对象映射）。
+`CloudL.Core` 保留为**兼容元包**：程序集只含类型转发并依赖上述四包；旧项目不改引用仍可工作，新项目按层按需引用。
+程序集扫描/反射若依赖 `typeof(...).Assembly` 为 `CloudL.Core`，会变为指向对应拆分包，需要检查 `.csproj`/扫描代码。
+
 **以下属于实现，请通过上表的接口替换，而不是直接依赖**：
 `EfCoreRepository<,>`、`EfCoreUnitOfWork`、`Pbkdf2PasswordHasher`、`JwtTokenService`、`InMemoryRefreshTokenStore`、
 `InMemoryLoginAttemptGuard`、`HttpClientService`、`CurrentUser`、`SensitiveDataRedactor`、`DomainEventDispatcher`、
@@ -139,7 +144,7 @@
 
 - 🔒 数据库约定与配置键 → 只在 major 动，且必须写迁移说明；
 - ⛔ 公开类型/成员/接口 → 由 ApiCompat 拦，破了就要在抑制文件里登记**理由**；
-- 行为契约 → 先改框架测试（245 个用例：241 通过 + 4 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
+- 行为契约 → 先改框架测试（246 个用例：242 通过 + 4 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
 - 模板生成的文件 → 改动要能被第 4 步的比对脚本发现（保持文件路径稳定，别随意重命名）；
 - 框架与模板**共同引用**的第三方包（如 `Serilog.AspNetCore`）→ 两边必须同步升级。
 
@@ -171,7 +176,7 @@
 
 | 契约 | 所在项目 | 内容 |
 |---|---|---|
-| **`IRepository<TEntity, TKey>`** | `CloudL.Core` | **ORM 中立**的通用仓储：`GetByIdAsync` / `FindAsync` / `FindSingleAsync` / `FindSingleForUpdateAsync` / `ExistsAsync` / `AddAsync` / `AddRangeAsync` / `UpdateAsync` / `DeleteAsync` / `DeleteByIdAsync` / `CountAsync` / `GetPagedAsync` |
+| **`IRepository<TEntity, TKey>`** | `CloudL.Domain` | **ORM 中立**的通用仓储：`GetByIdAsync` / `FindAsync` / `FindSingleAsync` / `FindSingleForUpdateAsync` / `ExistsAsync` / `AddAsync` / `AddRangeAsync` / `UpdateAsync` / `DeleteAsync` / `DeleteByIdAsync` / `CountAsync` / `GetPagedAsync` |
 | **`IEfCoreRepository<TEntity, TKey>`** | `CloudL.EntityFrameworkCore` | 在通用契约之上**额外**提供 EF Core 专属的两个成员：`GetQueryable()`（`IQueryable<TEntity>`，无跟踪）与 `ToListAsync<TResult>(IQueryable<TResult>)` |
 
 **为什么分层**：这两个成员依赖 **LINQ 提供程序**，除 EF Core 之外的实现（如 SqlSugar 的 `ISugarQueryable`）**无法实现 `IQueryable<T>`** —— 放在通用契约里会让"通用仓储"绑死 EF。
@@ -232,7 +237,7 @@ services.AddCloudLSqlSugar(options =>
 - 分页与 EF 一致：`pageIndex` **1 基**、总数在排序前统计、**两个方向都追加主键次级排序**（否则并列值翻页会重复或漏行）。
 - 列约定与 EF 同源：时间列**不带时区**（按 `DbType` 映射，达梦为 `TIMESTAMP`）；字符串未显式配置时用 `AppConstants.DefaultStringMaxLength`（**同一个常量**）。
 - `UpdateAsync` 通过 `IAuditable` 刷新 `UpdatedAt`（覆盖泛型与非泛型两种可审计基类）；`CreatedAt` 由实体基类构造时写入。
-- `[NotPersisted]`（`CloudL.Core`）标记的成员**任何 ORM 都不持久化** —— 忽略规则只写一份。
+- `[NotPersisted]`（`CloudL.Domain.Shared`）标记的成员**任何 ORM 都不持久化** —— 忽略规则只写一份。
 - `Entity<TKey>.AssignId` **仅供持久化实现或测试**在键未生成时补齐，**业务代码不要调用**。
 - 一个项目**只允许一套 ORM**：同时注册 EF 与 SqlSugar 会在**启动时失败**。
 - ✅ **领域事件已支持**：仓储在写操作成功后把实体事件交给工作单元 → 事务内延迟、**提交后分发**、**回滚丢弃**（不会出现幽灵事件）；实体上的事件立即清空，避免重复分发。

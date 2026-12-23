@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <AssemblyName>CloudL.Domain.Shared</AssemblyName>
+    <RootNamespace>CloudL</RootNamespace>
+    <PackageId>CloudL.Domain.Shared</PackageId>
+    <Title>CloudL Domain Shared</Title>
+    <Description>CloudL 共享内核：常量、业务异常、时间口径（ICloudLClock）、持久化标记与密码工具。</Description>
+    <PackageTags>ddd;domain;shared-kernel;framework;cloudl</PackageTags>
+    <!-- 新包首次发布前没有历史基线；首次发布后再启用包校验并设置基线。 -->
+    <EnablePackageValidation>false</EnablePackageValidation>
+  </PropertyGroup>
+
+</Project>

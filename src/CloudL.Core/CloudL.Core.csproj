@@ -5,23 +5,16 @@
     <AssemblyName>CloudL.Core</AssemblyName>
     <RootNamespace>CloudL</RootNamespace>
     <PackageId>CloudL.Core</PackageId>
-    <Title>CloudL Core</Title>
-    <Description>CloudL DDD 框架核心：领域基类、共享内核、应用契约、领域事件分发与 Mapster 全局约定。</Description>
+    <Title>CloudL Core (compatibility meta package)</Title>
+    <Description>CloudL 兼容元包：类型全部转发到 CloudL.Domain.Shared / CloudL.Domain / CloudL.Application.Contracts / CloudL.Application；新项目建议直接引用按需的拆分包。</Description>
     <PackageTags>ddd;clean-architecture;framework;cloudl</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Mapster" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
-    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
-  </ItemGroup>
-
-  <!--
-    两个持久化包共用同一份实体审计/并发字段变更规则（internal，不扩大公开 API 面）。
-  -->
-  <ItemGroup>
-    <InternalsVisibleTo Include="CloudL.EntityFrameworkCore" />
-    <InternalsVisibleTo Include="CloudL.SqlSugar" />
+    <ProjectReference Include="..\CloudL.Domain.Shared\CloudL.Domain.Shared.csproj" />
+    <ProjectReference Include="..\CloudL.Domain\CloudL.Domain.csproj" />
+    <ProjectReference Include="..\CloudL.Application.Contracts\CloudL.Application.Contracts.csproj" />
+    <ProjectReference Include="..\CloudL.Application\CloudL.Application.csproj" />
   </ItemGroup>
 
 </Project>

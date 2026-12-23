@@ -26,6 +26,11 @@
   </PropertyGroup>
 
   <ItemGroup Label="CloudL 框架">
+    <PackageVersion Include="CloudL.Domain.Shared" Version="$(CloudLVersion)" />
+    <PackageVersion Include="CloudL.Domain" Version="$(CloudLVersion)" />
+    <PackageVersion Include="CloudL.Application.Contracts" Version="$(CloudLVersion)" />
+    <PackageVersion Include="CloudL.Application" Version="$(CloudLVersion)" />
+    <!-- 兼容元包（转发到上面四个包）；新项目不需要引用它。 -->
     <PackageVersion Include="CloudL.Core" Version="$(CloudLVersion)" />
     <PackageVersion Include="CloudL.EntityFrameworkCore" Version="$(CloudLVersion)" />
     <PackageVersion Include="CloudL.AspNetCore" Version="$(CloudLVersion)" />

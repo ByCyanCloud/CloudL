@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <AssemblyName>CloudL.Domain</AssemblyName>
+    <RootNamespace>CloudL</RootNamespace>
+    <PackageId>CloudL.Domain</PackageId>
+    <Title>CloudL Domain</Title>
+    <Description>CloudL 领域层：实体与值对象基类、领域事件契约、通用仓储与工作单元契约。</Description>
+    <PackageTags>ddd;domain;entities;framework;cloudl</PackageTags>
+    <EnablePackageValidation>false</EnablePackageValidation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CloudL.Domain.Shared\CloudL.Domain.Shared.csproj" />
+  </ItemGroup>
+
+  <!--
+    两个持久化包共用 Domain 的 internal 审计/并发字段规则与分页参数守卫（不扩大公开 API 面）。
+  -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="CloudL.EntityFrameworkCore" />
+    <InternalsVisibleTo Include="CloudL.SqlSugar" />
+  </ItemGroup>
+
+</Project>

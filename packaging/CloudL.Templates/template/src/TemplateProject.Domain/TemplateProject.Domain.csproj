@@ -5,7 +5,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="CloudL.Core" />
+    <PackageReference Include="CloudL.Domain" />
+    <PackageReference Include="CloudL.Domain.Shared" />
   </ItemGroup>
 
   <ItemGroup>

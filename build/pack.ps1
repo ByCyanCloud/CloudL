@@ -4,7 +4,7 @@
     打包 CloudL 框架 NuGet 包，推送到本机源，并按需重装 dotnet new 模板。
 
 .DESCRIPTION
-    1. 依次打包 src/ 下的三个框架项目到 local-feed（或 -FeedPath 指定的目录）；
+    1. 依次打包 src/ 下的全部框架项目（含拆分包与 CloudL.Core 兼容元包）到 local-feed（或 -FeedPath 指定的目录）；
     2. 可选：推送到远程源（GitHub Packages / nuget.org）；
     3. 可选：从刚打出的 CloudL.Templates 包安装 dotnet new 模板，使 `dotnet new cloudl` 可用。
 
@@ -97,6 +97,10 @@ if ($previewPackages) {
 }
 
 $projects = @(
+    'src/CloudL.Domain.Shared/CloudL.Domain.Shared.csproj',
+    'src/CloudL.Domain/CloudL.Domain.csproj',
+    'src/CloudL.Application.Contracts/CloudL.Application.Contracts.csproj',
+    'src/CloudL.Application/CloudL.Application.csproj',
     'src/CloudL.Core/CloudL.Core.csproj',
     'src/CloudL.EntityFrameworkCore/CloudL.EntityFrameworkCore.csproj',
     'src/CloudL.EntityFrameworkCore.PostgreSql/CloudL.EntityFrameworkCore.PostgreSql.csproj',

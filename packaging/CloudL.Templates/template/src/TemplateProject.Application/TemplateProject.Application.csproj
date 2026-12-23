@@ -5,7 +5,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="CloudL.Core" />
+    <PackageReference Include="CloudL.Application" />
+    <PackageReference Include="CloudL.Application.Contracts" />
     <PackageReference Include="Mapster" />
   </ItemGroup>
 

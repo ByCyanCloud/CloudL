@@ -30,7 +30,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\CloudL.Core\CloudL.Core.csproj" />
+    <ProjectReference Include="..\CloudL.Domain.Shared\CloudL.Domain.Shared.csproj" />
+    <ProjectReference Include="..\CloudL.Domain\CloudL.Domain.csproj" />
+    <ProjectReference Include="..\CloudL.Application.Contracts\CloudL.Application.Contracts.csproj" />
   </ItemGroup>
 
 </Project>

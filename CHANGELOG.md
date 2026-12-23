@@ -16,6 +16,10 @@
 >    直接调用仓储且依赖数据库自行处理的代码需先修正参数）。
 > 6. **移除按 `ProviderName` 的模型约定兜底**：直接调用 `UseNpgsql(...)` / `UseDm(...)` 的 Context 不再套用框架的时间列约定；
 >    必须改用 `UseCloudLPostgreSql(...)` / `UseCloudLDm(...)`，或自行注册 `CloudLModelConventionsExtension`。
+> 7. **`CloudL.Core` 已拆分为兼容元包**：真实类型迁至 `CloudL.Domain.Shared`、`CloudL.Domain`、`CloudL.Application.Contracts`、
+>    `CloudL.Application`。继续引用 `CloudL.Core` 的旧项目通过类型转发/传递依赖**无需改 csproj 即可编译运行**；
+>    但用 `typeof(...).Assembly` 判断 `CloudL.Core` 的反射/扫描代码会看到新的程序集名（如 `CloudL.Domain` / `CloudL.Application`），
+>    需要按新包名调整。想减少依赖时，可按层改为直接引用四个拆分包（新模板已切换）。
 >
 > 框架模板的 `Program.cs` / 模块文件是“复制”而非 NuGet 依赖：升级包不会自动更新它们，建议按 `CONTRACT.md §7` 运行
 > `pwsh ./build/compare-template.ps1 -ProjectPath <项目根>` 合并；不合并也不影响已有 API，但拿不到模板的后续改进。
@@ -68,6 +72,14 @@
   `AggregateException`（取消令牌触发的中止始终立即抛出）。
 - **注入时钟的 Local 口径换算与 `TimeProvider.LocalTimeZone` 对齐**：`CloudLClock.ToWallClock` 使用注入
   `TimeProvider` 的本地时区，而非进程本地时区，使假时钟的 `Now()` 与墙上钟换算一致。
+- **`CloudL.Core` 拆分为四个细粒度包 + 兼容元包**：
+  - `CloudL.Domain.Shared`：常量、异常、时间/时钟、持久化标记
+  - `CloudL.Domain`：实体/值对象/领域事件/`IRepository`/`IUnitOfWork`
+  - `CloudL.Application.Contracts`：分页 DTO 与应用端口接口
+  - `CloudL.Application`：领域事件分发与对象映射（依赖 Mapster）
+  - `CloudL.Core` 程序集只保留 47 个公开类型的 `TypeForwardedTo`，并依赖上面四包；不再直接携带实现或 Mapster 依赖
+  框架的 EF/SqlSugar/AspNetCore 包已改为只引用所需的最小子集；模板各层 csproj 改为按层引用拆分包，
+  `Domain.Shared` / `Domain` / `Application.Contracts` 不再被迫带入 Mapster 或应用基础设施。
 
 ### 修复
 
@@ -118,6 +130,13 @@
   并注入 `ICloudLMapper` 的新写法才获得容器隔离。多宿主/并行测试请迁移到新入口。
 - 多 Context 是增量能力：只注册一个 Context 的项目行为不变；若曾把“第二次 AddCloudLEntityFrameworkCore 必失败”作为守卫，
   现在只对**同一 TContext 重复**或 **EF/SqlSugar 混用**失败。后续 Context 不会覆盖主 Context 的默认仓储/工作单元。
+- **拆包迁移**：现有项目继续引用 `CloudL.Core` 即可获得四个新包的传递依赖，类型身份与命名空间不变；已编译程序集通过
+  `CloudL.Core` 的类型转发解析到新程序集（需正常通过 NuGet 还原到新包）。程序集中不含真实类型是预期行为。
+  若代码用 `Assembly.GetName().Name == "CloudL.Core"`、按程序集名扫描 `IRegister`/处理器/控制器，请改为扫描对应的新程序集或入口程序集。
+  新模板的 csproj 是最小依赖示例；升级旧项目时建议运行 `compare-template.ps1` 后按需采纳（不强制）。
+- 四个新包是首次发布，尚未设置 ApiCompat 基线；首次发布后应为其补上 `PackageValidationBaselineVersion` 并启用包校验。
+  `CloudL.Core` 仍按旧基线校验类型转发兼容性；EF/AspNetCore/SqlSugar 等既有包因基线 0.7.2 的旧依赖引用解析不完整，
+  发布前仍需把基线更新为当前已发布版本后再复核一次。
 - 仓储 `GetPagedAsync` 的非法分页参数现在由框架先抛 `ArgumentOutOfRangeException`；模板服务层原本就会 clamp，
   正常请求不受影响，直接以编程方式调用仓储的代码需遵守 `pageIndex >= 1`、`1 <= pageSize <= 100`。
 

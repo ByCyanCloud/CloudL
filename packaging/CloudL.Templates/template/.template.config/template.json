@@ -4,7 +4,7 @@
   "classifications": [ "Web", "WebAPI", "DDD", "Clean Architecture" ],
   "identity": "CloudL.WebApi",
   "name": "CloudL DDD Web API Framework (.NET 10)",
-  "description": "基于 CloudL 框架（NuGet 包）的 DDD 九层 Web API 业务骨架。框架能力全部来自 CloudL.Core / CloudL.EntityFrameworkCore / CloudL.AspNetCore 三个包。",
+    "description": "基于 CloudL 框架（NuGet 包）的 DDD 九层 Web API 业务骨架。框架能力来自按层拆分的 CloudL.Domain.Shared / Domain / Application.Contracts / Application / EntityFrameworkCore / AspNetCore 等包。",
   "shortName": "cloudl",
   "sourceName": "TemplateProject",
   "preferNameDirectory": true,

@@ -26,10 +26,10 @@ Swagger：`http://localhost:10003/swagger`　健康检查：`http://localhost:10
 
 | 层 | 职责 | 框架能力来自 |
 |---|---|---|
-| `Domain.Shared` | 业务枚举、常量（如角色码） | `CloudL.Core`（`AppConstants`/`ErrorCodes`/业务异常基类） |
-| `Domain` | 实体、值对象、仓储接口、领域事件 | `CloudL.Core`（`AuditableEntity`/`ValueObject`/`IRepository`/`IDomainEvent`） |
-| `Application.Contracts` | DTO、服务接口 | `CloudL.Core`（`PagedRequestDto`/`IPasswordHasher`/`ICurrentUser` 等契约） |
-| `Application` | 用例编排、DTO 映射、领域事件处理器 | `CloudL.Core`（领域事件分发、`AddCloudLApplication` 容器级映射 `ICloudLMapper`） |
+| `Domain.Shared` | 业务枚举、常量（如角色码） | `CloudL.Domain.Shared`（`AppConstants`/`ErrorCodes`/业务异常基类） |
+| `Domain` | 实体、值对象、仓储接口、领域事件 | `CloudL.Domain`（`AuditableEntity`/`ValueObject`/`IRepository`/`IDomainEvent`） |
+| `Application.Contracts` | DTO、服务接口 | `CloudL.Application.Contracts`（`PagedRequestDto`/`IPasswordHasher`/`ICurrentUser` 等契约） |
+| `Application` | 用例编排、DTO 映射、领域事件处理器 | `CloudL.Application`（领域事件分发、`AddCloudLApplication` 容器级映射 `ICloudLMapper`） |
 | `Infrastructure` | 业务侧基础设施（邮件、短信、第三方适配） | `CloudL.AspNetCore`（`IHttpClientService`/`IPasswordHasher` 实现） |
 | `EntityFrameworkCore` | `AppDbContext`、实体配置、**迁移** | `CloudL.EntityFrameworkCore`（`FrameworkDbContext`/仓储/配置基类） |
 | `HttpApi` | 控制器 | `CloudL.AspNetCore`（`BaseApiController`/统一响应/异常与验证） |
@@ -39,7 +39,9 @@ Swagger：`http://localhost:10003/swagger`　健康检查：`http://localhost:10
 ### ⚠️ 重要约定：框架代码不在本仓库里
 
 `Entity<TKey>`、`IRepository<,>`、`FrameworkDbContext`、`ExceptionHandlingMiddleware`、`ApiResponse`、
-`JwtTokenService`、`Pbkdf2PasswordHasher` 等**全部来自 CloudL 的三个 NuGet 包**，本仓库只放业务代码。
+`JwtTokenService`、`Pbkdf2PasswordHasher` 等**全部来自 CloudL 的拆分 NuGet 包**，本仓库只放业务代码。
+各层按需引用 `CloudL.Domain.Shared` / `CloudL.Domain` / `CloudL.Application.Contracts` / `CloudL.Application` /
+`CloudL.EntityFrameworkCore` / `CloudL.AspNetCore` 等；`CloudL.Core` 只作为旧项目兼容元包保留。
 
 - ❌ 不要把框架代码复制进本项目 —— 那会造成分叉，之后无法跟随框架升级。
 - ✅ 需要改框架行为时，优先用框架提供的扩展点：Options 配置、覆写 `FrameworkDbContext` 的虚方法、
@@ -50,17 +52,16 @@ Swagger：`http://localhost:10003/swagger`　健康检查：`http://localhost:10
 
 ## 框架升级
 
-三个包锁步同版本，版本只在 `Directory.Packages.props` 里出现一次：
+所有 CloudL 包锁步同版本，版本只在 `Directory.Packages.props` 的 `CloudLVersion` 里出现一次：
 
 ```powershell
 # 升级到可用最新版本
 dotnet package update
 
-# 或指定版本
-dotnet package update CloudL.Core CloudL.EntityFrameworkCore CloudL.AspNetCore
+# 或指定版本（推荐直接改 Directory.Packages.props 的 CloudLVersion，所有 CloudL.* 一起变）
+dotnet package update CloudL.Domain CloudL.Application CloudL.AspNetCore CloudL.EntityFrameworkCore
 
-# 回滚
-dotnet package update CloudL.Core@0.1.0
+# 回滚：把 CloudLVersion 改回旧版本
 ```
 
 升级前请先看框架 `CHANGELOG.md` 中的**「迁移影响」**：若声明需要新增 EF 迁移，执行

@@ -10,7 +10,11 @@
 
 | 包 | 内容 |
 |---|---|
-| `CloudL.Core` | 领域基类（`Entity<TKey>`/`AuditableEntity`/`ValueObject`）、共享内核（常量、异常）、应用契约（分页 DTO、服务接口）、领域事件分发、容器级对象映射（`ICloudLMapper`）与 Mapster 兼容全局约定 |
+| `CloudL.Domain.Shared` | 共享内核：常量（`AppConstants`/`ErrorCodes`）、业务异常、时间口径（`ICloudLClock`）、`[NotPersisted]`、密码工具 |
+| `CloudL.Domain` | 领域基类（`Entity<TKey>`/`AuditableEntity`/`ValueObject`）、领域事件契约、`IRepository` / `IUnitOfWork`、`PagedResult<T>` |
+| `CloudL.Application.Contracts` | 应用层端口：分页 DTO、`ICurrentUser` / `IPasswordHasher` / `IJwtTokenService` / `IRefreshTokenStore` / `ILoginAttemptGuard` / `IHttpClientService` |
+| `CloudL.Application` | 领域事件分发与失败策略、容器级对象映射（`ICloudLMapper` + `AddCloudLApplication`）、Mapster 兼容全局约定 |
+| `CloudL.Core` | **兼容元包**：不包含实现，所有旧公开类型通过类型转发指向上面四个拆分包；已有项目可不改直接升级，新项目建议按需直接引用分包 |
 | `CloudL.EntityFrameworkCore` | 持久化核心（**与数据库无关**）：`FrameworkDbContext`（审计/乐观锁/领域事件）、`EfCoreRepository<,>`、`EfCoreUnitOfWork`（`ExecuteInTransactionAsync`）、实体配置基类、`AddCloudLEntityFrameworkCore<TContext>()`、`GetRequiredConnectionString()` |
 | `CloudL.EntityFrameworkCore.PostgreSql` | PostgreSQL 提供程序：`options.UseCloudLPostgreSql(connectionString)` |
 | `CloudL.EntityFrameworkCore.SqlServer` | SQL Server 提供程序：`options.UseCloudLSqlServer(connectionString)` |
@@ -21,7 +25,7 @@
 
 ## 架构概览
 
-框架 = **7 个框架包 + 1 个模板包** + **9 层业务骨架**（由 `dotnet new cloudl` 生成）：
+框架 = **11 个框架包（含 1 个 `CloudL.Core` 兼容元包） + 1 个模板包** + **9 层业务骨架**（由 `dotnet new cloudl` 生成）：
 
 ```
 业务项目
@@ -35,7 +39,8 @@
 ├── Infrastructure
 └── DbMigrator          建库 + 种子数据
           │
-          └─ 依赖框架包：CloudL.Core
+          └─ 依赖框架包：CloudL.Domain.Shared / CloudL.Domain
+                         CloudL.Application.Contracts / CloudL.Application
                          CloudL.AspNetCore
                          CloudL.EntityFrameworkCore
                          CloudL.EntityFrameworkCore.PostgreSql / .SqlServer / .Dm
@@ -44,8 +49,10 @@
 
 依赖方向始终单向：`Web → HttpApi → Application → Domain`；
 基础设施层只实现 Domain 定义的接口，由 Web 在启动时装配。
-框架包同样保持这个方向：`CloudL.Core` 不依赖其它包，`CloudL.AspNetCore` 与
-`CloudL.EntityFrameworkCore` 都只依赖 `CloudL.Core`。
+框架包同样保持依赖单向：`Domain.Shared` 无框架依赖；`Domain` 与 `Application.Contracts` 只依赖
+`Domain.Shared`；`Application` 依赖 `Domain` 与 `Application.Contracts`；`AspNetCore` 只依赖
+`Domain.Shared` + `Application.Contracts`；`EntityFrameworkCore` / `SqlSugar` 只依赖
+`Domain.Shared` + `Domain` + `Application.Contracts`。`CloudL.Core` 只是四包的类型转发元包。
 
 ## 业务项目快速开始
 
@@ -66,7 +73,7 @@ CloudL/
 ├── nuget.config                   # 包源 + 源映射（防依赖混淆）
 ├── CloudL.slnx                     # 框架解决方案
 ├── build/pack.ps1                 # 打包脚本：pack + 推本地源 + 装模板
-├── src/                           # 七个框架包
+├── src/                           # 十一个框架包（含兼容元包）
 ├── tests/                         # 单元测试 + 模板冒烟测试
 ├── packaging/CloudL.Templates/    # dotnet new 模板包（内容为 template/，九层业务骨架）
 └── local-feed/                    # 本机 NuGet 源（打包输出）
@@ -97,10 +104,10 @@ dotnet build ./artifacts/smoke
 ```powershell
 # 升级到最新
 dotnet package update
-# 或锁定到指定版本
-dotnet package update CloudL.Core@0.2.0 CloudL.EntityFrameworkCore@0.2.0 CloudL.AspNetCore@0.2.0
+# 或锁定到指定版本（新模板按层引用分包；旧项目也可继续只升级 CloudL.Core 元包）
+dotnet package update CloudL.Domain.Shared@0.2.0 CloudL.Domain@0.2.0 CloudL.Application.Contracts@0.2.0 CloudL.Application@0.2.0
 # 回滚
-dotnet package update CloudL.Core@0.1.0
+dotnet package update CloudL.Domain.Shared@0.1.0 CloudL.Domain@0.1.0 CloudL.Application.Contracts@0.1.0 CloudL.Application@0.1.0
 ```
 
 ## API 命名约定
@@ -316,4 +323,4 @@ dotnet new cloudl -n MyCompany.BookStore -o ./BookStore
    基线更新后，`CompatibilitySuppressions.xml` 中针对旧基线的条目即失效，可以清理。
 4. **框架与模板共同依赖的包要同步升级**：例如 `Serilog.AspNetCore` 两边都引用（当前都是 10.0.0），
    只升一边会让消费方撞上 NU1605 包降级错误。
-5. **发布后核对**：nuget.org 上 8 个包（含 `CloudL.Templates`）与符号包是否齐全、README 是否正常展示。
+5. **发布后核对**：nuget.org 上 12 个包（含 `CloudL.Core` 兼容元包与 `CloudL.Templates`）与符号包是否齐全、README 是否正常展示。
