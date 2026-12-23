@@ -88,7 +88,7 @@ dotnet build ./artifacts/smoke
 
 ## 版本与发布
 
-- 版本号由 **MinVer** 依据 git tag（`v1.2.3`）自动计算，三个包锁步同版本。
+- 版本号由 **MinVer** 依据 git tag（`v1.2.3`）自动计算，所有框架包锁步同版本。
 - 发布新版本：`git tag v0.2.0 && git push --tags`，再执行 `build/pack.ps1 -Push`。
 - 每个版本的**迁移影响**（是否需要业务侧新增 EF 迁移、是否含破坏性变更）记录在 `CHANGELOG.md`。
 
@@ -124,11 +124,46 @@ dotnet package update CloudL.Core@0.1.0
 - **请求日志**：`app.UseCloudLRequestLogging()` —— 每个请求一条摘要（方法、路径、状态码、耗时、TraceId、客户端 IP、用户名）。
   query string 按上面的开关处理：默认**原文**，设为 `false` 时敏感参数（如 `access_token`）被遮蔽为 `***`；
   `/health`、`/swagger`、`/favicon.ico` 降级为 Verbose。
-- **异常与验证失败**：由 `ExceptionHandlingMiddleware` 与 `ValidationFilter` 输出，请求体与 Authorization 头同样按该开关处理
-  （默认明文；`false` 时 Authorization 渲染为 `Bearer ***XXXXXX`、敏感键渲染为 `***`），
+- **异常与验证失败**：由 `ExceptionHandlingMiddleware` 与 `ValidationFilter` 输出，请求体、Authorization 头与
+  `[Request]` 行里的 query 同样按该开关处理（JWT 认证失败日志也遵守）。
+  默认明文；`false` 时 Authorization 渲染为 `Bearer ***XXXXXX`、query 敏感参数与敏感键渲染为 `***`；
   块状日志以空行开头，便于在日志文件中区分不同日志段。
 - **脱敏两层策略**（`false` 时生效）：按键名（忽略大小写与 `_`/`-`，因此 `access_token`、`api-key`、`client_secret` 均命中）
   与按值的形态（JWT、≥40 位不透明令牌），键名起成 `ticket` 也遮得住。
+
+## 按需装配 Web 能力
+
+`AddCloudLAspNetCore(configuration)` 仍是开箱即用的全量入口；只需要部分能力时，可以单独调用下列入口
+（全量入口内部也由这些部分组成）：
+
+| 入口 | 只注册什么 |
+|---|---|
+| `AddCloudLControllers(configuration)` | MVC + snake_case JSON + `ValidationFilter` + 敏感日志策略；**不要求 JWT 配置** |
+| `AddCloudLTime(configuration)` | 绑定、校验 `Time:Clock`，并注册基于 `TimeProvider` 的 `ICloudLClock` |
+| `AddCloudLSensitiveDataLogging(configuration)` | `Logging:RevealSensitiveDataInLogs` 与 `ISensitiveDataLogPolicy` |
+| `AddCloudLJwtAuthentication(configuration)` | `JwtOptions`、Bearer 认证、`ICurrentUser`、`IJwtTokenService` |
+| `AddCloudLAccountSecurity(configuration)` | 密码哈希、Refresh Token 存储、登录失败锁定及其配置 |
+| `AddCloudLHttpClients(configuration)` | 具名 HTTP 客户端与 `IHttpClientService` |
+| `AddCloudLExceptionHandling()` + `UseCloudLExceptionHandling()` | 异常映射默认实现（`IExceptionMapper`）与统一异常中间件 |
+| `AddCloudLCors` / `AddCloudLRateLimiting` / `AddCloudLSwagger` | CORS / IP 限流 / Swagger（原有独立入口） |
+
+模板的 `Program.cs` 已使用 `AddCloudLControllers(builder.Configuration)` 与 `UseCloudLExceptionHandling()`，
+把之前分散的 `SuppressModelStateInvalidFilter`、`ValidationFilter`、JSON 与异常中间件配置收拢到统一入口。
+
+## 时间与时钟
+
+- `AddCloudLTime(configuration)` 校验 `Time:Clock` 后，会把当次配置的 `TimeOptions` 与容器里的 `TimeProvider`
+  组成 `ICloudLClock` 注册到 DI。**它不再写入进程级 `CloudLTime` 静态**：同一进程里的两个宿主可以配置不同的时间口径。
+- EF Core 通过 `DbContextOptions` 扩展把当前宿主的 `ICloudLClock` 带进 `SaveChanges` 的审计/墙上钟守卫；
+  SqlSugar 通过仓储构造注入同一时钟；`SqlSugarMigrationRunner` 新增 `(client, ICloudLClock)` 重载供显式传入。
+- 非 Web 宿主可以自己注册时钟：
+  ```csharp
+  services.AddSingleton<ICloudLClock>(new CloudLClock(new TimeOptions { Clock = "+08:00" }));
+  ```
+  `AddCloudLEntityFrameworkCore` / `AddCloudLSqlSugar` 会用 `TryAdd` 补一个回退时钟：未注册时回退旧的
+  `CloudLTime` 静态口径（默认 `Utc`）。因此要让 `Time:Clock` 生效，请调用 `AddCloudLTime(configuration)` 或自行注册 `ICloudLClock`。
+- 旧静态 `CloudLTime` 仍保留作为源码兼容回退（手工 `CloudLTime.Configure(...)` 只影响直接调用旧 API 的代码和没有注入时钟的回退路径）；
+  新代码请注入 `ICloudLClock`。JWT 的 `iat` / `nbf` / `exp` 属于协议时间，使用注入的 UTC `TimeProvider`，不受业务 `Time:Clock` 影响。
 
 ## 限流
 
@@ -166,6 +201,8 @@ dotnet package update CloudL.Core@0.1.0
 - 只有框架定义的业务异常会把异常消息透传给调用方；其余异常统一返回「服务器内部错误」并附带 `error_id`（便于对照日志排查）。
 - 日志级别由映射出的状态码决定：5xx 记 Error（含堆栈），4xx 记 Warning —— 规则只有一处，不会随时间跑偏。
 - 开发环境下 5xx 响应会附带 `error_detail`（堆栈）；生产环境不返回。请求体与 Authorization 头在写日志前一律脱敏。
+- **自定义异常映射**：默认规则在 `DefaultExceptionMapper`；注册自己的 `IExceptionMapper`（单例）即可接管映射，
+  也可以只处理少量类型后回退 `DefaultExceptionMapper.Instance.Map(...)`。替换后无需改异常中间件。
 
 ## 事务
 
@@ -186,6 +223,9 @@ await _unitOfWork.ExecuteInTransactionAsync(async ct =>
 - 嵌套调用复用最外层事务，由最外层决定提交或回滚。
 - 操作结束后会自动 `SaveChanges` 收尾，最后一步不必手动提交。
 - 兼容 `EnableRetryOnFailure`：内部通过执行策略（ExecutionStrategy）执行，手动事务不会与重试冲突。
+- 执行策略只重放数据库事务；**领域事件在提交后且离开执行策略之后才分发**，处理器抛瞬时异常不会把已提交事务与业务操作再跑一遍。
+- EF 的 `SaveChanges` 失败时不清空实体上的领域事件（策略重试可继续收集）；保存成功后才清空。SqlSugar 在提交后先恢复事务深度再分发事件，
+  处理器里的新写入属于新事务，其事件会立即分发。
 - **代价（务必知晓）**：领域事件处理器在**事务提交之后**运行，因此处理器里的写操作属于新事务，不随主事务回滚。
   需要与主事务同生共死的工作，请直接写在主操作里，而不是放进事件处理器。
 - 需要跨进程最终一致（发消息、发通知）时，仍建议在业务侧引入 Outbox 模式。
@@ -224,6 +264,8 @@ services.AddCloudLEntityFrameworkCore<AppDbContext>(options =>
   （实测多余程序集约 1.5 MB，还多一份安全面与还原时间）。
 - 提供程序在**代码里显式选择**，而不是靠配置里的名字字符串 —— 用错会在编译期暴露，而不是运行期。
 - `GetRequiredConnectionString()` 在连接串缺失或为空白时给出明确的配置路径，而不是等到第一次访问数据库。
+- 数据库列类型等模型约定由提供程序包通过 `CloudLModelConventionsExtension` 挂载（`UseCloudLPostgreSql` / `UseCloudLDm` 已使用）。
+  新增提供程序不需要修改 `FrameworkDbContext`；核心仍保留按 `ProviderName` 的旧兜底分支，兼容直接调用 `UseNpgsql` / `UseDm` 的存量项目。
 
 ## 模板包（dotnet new）
 

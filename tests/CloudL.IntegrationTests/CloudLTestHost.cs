@@ -1,10 +1,7 @@
 using System.Net;
 using CloudL.AspNetCore.Extensions;
-using CloudL.AspNetCore.HttpApi.Filters;
-using CloudL.AspNetCore.HttpApi.Middlewares;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,11 +35,13 @@ internal sealed class CloudLTestHost : IAsyncDisposable
 
     /// <summary>
     /// 启动测试宿主；<paramref name="overrides"/> 可覆盖任意配置项，
-    /// <paramref name="loggerProvider"/> 可挂一个捕获型 logger 用于断言日志内容。
+    /// <paramref name="loggerProvider"/> 可挂一个捕获型 logger 用于断言日志内容，
+    /// <paramref name="configureServices"/> 可在框架注册后追加/覆盖测试用服务。
     /// </summary>
     public static async Task<CloudLTestHost> StartAsync(
         IDictionary<string, string?>? overrides = null,
-        ILoggerProvider? loggerProvider = null)
+        ILoggerProvider? loggerProvider = null,
+        Action<IServiceCollection>? configureServices = null)
     {
         var settings = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
         {
@@ -80,13 +79,11 @@ internal sealed class CloudLTestHost : IAsyncDisposable
                 {
                     services.AddCloudLAspNetCore(context.Configuration);
                     services.AddAuthorization();
+                    configureServices?.Invoke(services);
 
                     services
-                        .AddControllers(options => options.Filters.Add<ValidationFilter>())
-                        .AddApplicationPart(typeof(DiagnosticController).Assembly)
-                        .AddCloudLJsonOptions();
-
-                    services.Configure<ApiBehaviorOptions>(options => options.SuppressModelStateInvalidFilter = true);
+                        .AddCloudLControllers(context.Configuration)
+                        .AddApplicationPart(typeof(DiagnosticController).Assembly);
                 });
 
                 webBuilder.Configure(app =>
@@ -109,7 +106,7 @@ internal sealed class CloudLTestHost : IAsyncDisposable
                     // 与模板项目 Program.cs 一致：不缓冲请求体时，模型绑定读完后 [Body] 段永远是空的，
                     // 验证失败日志的脱敏就无从验证。
                     app.UseCloudLRequestBodyBuffering();
-                    app.UseMiddleware<ExceptionHandlingMiddleware>();
+                    app.UseCloudLExceptionHandling();
                     app.UseRouting();
                     app.UseRateLimiter();
                     app.UseAuthentication();

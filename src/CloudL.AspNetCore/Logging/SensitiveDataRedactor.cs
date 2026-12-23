@@ -87,7 +87,7 @@ public static class SensitiveDataRedactor
 
     /// <summary>
     /// 脱敏 query string：保留参数名与普通参数值，遮蔽敏感参数的值。
-    /// <para>用于请求日志 —— 否则 <c>?access_token=...</c> 这类令牌会随日志落盘。</para>
+    /// <para>用于请求摘要及错误/认证失败日志 —— 否则 <c>?access_token=...</c> 这类令牌会随日志落盘。</para>
     /// </summary>
     public static string RedactQueryString(string? queryString)
     {

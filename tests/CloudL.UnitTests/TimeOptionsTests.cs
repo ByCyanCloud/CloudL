@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using CloudL.Domain.Shared.Time;
 using Xunit;
 
@@ -115,5 +116,52 @@ public class TimeOptionsTests
             () => new TimeOptions { Clock = "Mars/Phobos" }.Now());
 
         Assert.Contains("Time:Clock", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Utc")]
+    [InlineData("local")]
+    [InlineData("+08:00")]
+    [InlineData("-05:30")]
+    public void ValidClock_ShouldPassValidation(string clock)
+    {
+        var options = new TimeOptions { Clock = clock };
+
+        Assert.True(Validator.TryValidateObject(
+            options,
+            new ValidationContext(options),
+            validationResults: [],
+            validateAllProperties: true));
+    }
+
+    [Theory]
+    [InlineData("Mars/Phobos")]
+    [InlineData("+bad")]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void InvalidClock_ShouldFailValidationAtStartup(string clock)
+    {
+        var options = new TimeOptions { Clock = clock };
+        var results = new List<ValidationResult>();
+
+        Assert.False(Validator.TryValidateObject(
+            options,
+            new ValidationContext(options),
+            results,
+            validateAllProperties: true));
+        Assert.NotEmpty(results);
+    }
+
+    [Fact]
+    public void Now_WithTimeProvider_ShouldUseInjectedClock()
+    {
+        var clock = new MutableTimeProvider();
+
+        Assert.Equal(
+            new DateTime(2026, 1, 1, 0, 0, 0),
+            new TimeOptions().Now(clock));
+        Assert.Equal(
+            new DateTime(2026, 1, 1, 8, 0, 0),
+            new TimeOptions { Clock = "+08:00" }.Now(clock));
     }
 }

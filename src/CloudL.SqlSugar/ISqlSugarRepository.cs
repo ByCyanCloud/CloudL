@@ -15,8 +15,8 @@ namespace CloudL.SqlSugar;
 /// 注入 <see cref="IRepository{TEntity, TKey}"/> 的调用方<strong>根本调不到它</strong>，
 /// 于是只能退回不带检测的重载，<strong>静默失去并发保护</strong>。把它抽到接口上，
 /// 需要冲突检测的代码就能显式依赖本接口（与 EF 侧 <c>IEfCoreRepository</c> 同一思路）。</para>
-/// <para>SqlSugar 没有变更跟踪、拿不到"原始令牌"，因此期望令牌需由调用方显式传入
-/// （通常来自刚查询到的实体）。</para>
+    /// <para>通用接口的 <c>UpdateAsync(entity)</c> 已经用实体携带的 <c>RowVersion</c> 做同样的并发检测。
+    /// 本重载适合期望令牌来自请求参数、快照或其它独立来源的场景，无需依赖实体当前令牌。</para>
 /// </remarks>
 public interface ISqlSugarRepository<TEntity, TKey> : IRepository<TEntity, TKey>
     where TEntity : Entity<TKey>, new()

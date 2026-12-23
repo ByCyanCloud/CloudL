@@ -18,7 +18,7 @@ namespace CloudL.Domain.Shared.Time;
 /// <para>⚠️ 选 <c>Local</c> 时，若运行环境时区不一致（云端容器默认 UTC、开发机 +8），同一时刻会写出不同的
 /// 墙上钟，数据里会混存两种时间。要可控就必须把运行环境时区钉死（容器设 <c>TZ=Asia/Shanghai</c>）。</para>
 /// </remarks>
-public sealed class TimeOptions
+public sealed class TimeOptions : IValidatableObject
 {
     /// <summary>配置节名称。</summary>
     public const string SectionName = "Time";
@@ -27,32 +27,52 @@ public sealed class TimeOptions
     [Required]
     public string Clock { get; set; } = "Utc";
 
-    /// <summary>当前的墙上钟时间（<c>Kind=Unspecified</c>，不带时区标识）。</summary>
-    public DateTime Now()
+    /// <summary>
+    /// 让 <c>ValidateDataAnnotations()</c> / <c>Validator.TryValidateObject</c> 在启动期发现无法解析的
+    /// <c>Time:Clock</c>，而不是等到第一次写入实体时才抛异常。
+    /// </summary>
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        var value = Clock?.Trim();
+        try
+        {
+            ParseClock(Clock);
+            return [];
+        }
+        catch (InvalidOperationException exception)
+        {
+            return [new ValidationResult(exception.Message, [nameof(Clock)])];
+        }
+    }
 
-        if (string.IsNullOrEmpty(value) || string.Equals(value, "Utc", StringComparison.OrdinalIgnoreCase))
-            return DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
+    /// <summary>当前的墙上钟时间（<c>Kind=Unspecified</c>，不带时区标识）。</summary>
+    public DateTime Now() => Now(TimeProvider.System);
 
-        if (string.Equals(value, "Local", StringComparison.OrdinalIgnoreCase))
-            return DateTime.SpecifyKind(DateTime.Now, DateTimeKind.Unspecified);
+    /// <summary>
+    /// 按指定的 <see cref="TimeProvider"/> 取当前墙上钟时间（用于可注入时钟与测试假时钟）。
+    /// </summary>
+    public DateTime Now(TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
 
-        return DateTime.SpecifyKind(DateTime.UtcNow + ParseOffset(value), DateTimeKind.Unspecified);
+        if (IsUtc(Clock))
+            return DateTime.SpecifyKind(timeProvider.GetUtcNow().UtcDateTime, DateTimeKind.Unspecified);
+
+        if (IsLocal(Clock))
+            return DateTime.SpecifyKind(timeProvider.GetLocalNow().DateTime, DateTimeKind.Unspecified);
+
+        return DateTime.SpecifyKind(timeProvider.GetUtcNow().UtcDateTime + ParseOffset(Clock), DateTimeKind.Unspecified);
     }
 
     /// <summary>把带偏移的时间换算成本口径的墙上钟时间。</summary>
     public DateTime ToWallClock(DateTimeOffset value)
     {
-        var current = Clock?.Trim();
-
-        if (string.IsNullOrEmpty(current) || string.Equals(current, "Utc", StringComparison.OrdinalIgnoreCase))
+        if (IsUtc(Clock))
             return DateTime.SpecifyKind(value.UtcDateTime, DateTimeKind.Unspecified);
 
-        if (string.Equals(current, "Local", StringComparison.OrdinalIgnoreCase))
+        if (IsLocal(Clock))
             return DateTime.SpecifyKind(value.LocalDateTime, DateTimeKind.Unspecified);
 
-        return DateTime.SpecifyKind(value.UtcDateTime + ParseOffset(current), DateTimeKind.Unspecified);
+        return DateTime.SpecifyKind(value.UtcDateTime + ParseOffset(Clock), DateTimeKind.Unspecified);
     }
 
     /// <summary>
@@ -83,7 +103,8 @@ public sealed class TimeOptions
     /// </remarks>
     private static TimeSpan ParseOffset(string value)
     {
-        var normalized = value.StartsWith('+') ? value[1..] : value;
+        var trimmed = value.Trim();
+        var normalized = trimmed.StartsWith('+') ? trimmed[1..] : trimmed;
 
         if (TimeSpan.TryParse(normalized, CultureInfo.InvariantCulture, out var offset))
             return offset;
@@ -91,15 +112,81 @@ public sealed class TimeOptions
         throw new InvalidOperationException(
             $"配置 Time:Clock 无法识别：'{value}'。支持 Utc、Local 或固定偏移（如 +08:00）。");
     }
+
+    private static bool IsUtc(string? value)
+    {
+        var trimmed = value?.Trim();
+        return string.IsNullOrEmpty(trimmed) || string.Equals(trimmed, "Utc", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsLocal(string? value) =>
+        string.Equals(value?.Trim(), "Local", StringComparison.OrdinalIgnoreCase);
+
+    private static void ParseClock(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            throw new InvalidOperationException("配置 Time:Clock 不能为空。支持 Utc、Local 或固定偏移（如 +08:00）。");
+
+        if (IsUtc(value) || IsLocal(value))
+            return;
+
+        ParseOffset(value);
+    }
 }
 
 /// <summary>
-/// 当前生效的时间口径。
+/// 注入式时间口径：统一提供墙上钟当前时间与换算，不读写进程级配置。
 /// </summary>
-/// <remarks>
-/// 静态持有是刻意的：这样 <c>FrameworkDbContext</c> 不必为注入时钟而改构造函数，
-/// 也就不会破坏业务侧已有的派生上下文。
-/// </remarks>
+public interface ICloudLClock
+{
+    /// <summary>当前的墙上钟时间（<c>Kind=Unspecified</c>）。</summary>
+    DateTime Now();
+
+    /// <summary>把带偏移的时间换算成本口径的墙上钟时间。</summary>
+    DateTime ToWallClock(DateTimeOffset value);
+
+    /// <summary>把 <see cref="DateTime"/> 换算成本口径的墙上钟时间。</summary>
+    DateTime ToWallClock(DateTime value);
+
+    /// <summary><see cref="Nullable{DateTime}"/> 版本。</summary>
+    DateTime? ToWallClock(DateTime? value);
+}
+
+/// <summary>
+/// <see cref="ICloudLClock"/> 的默认实现：由 <see cref="TimeOptions"/> 与 <see cref="TimeProvider"/> 组成。
+/// </summary>
+public sealed class CloudLClock : ICloudLClock
+{
+    private readonly TimeOptions _options;
+    private readonly TimeProvider _timeProvider;
+
+    /// <summary>使用指定的时间口径与时间源创建时钟；时间源缺省为系统时钟。</summary>
+    public CloudLClock(TimeOptions options, TimeProvider? timeProvider = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        _options = options;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+    }
+
+    /// <inheritdoc />
+    public DateTime Now() => _options.Now(_timeProvider);
+
+    /// <inheritdoc />
+    public DateTime ToWallClock(DateTimeOffset value) => _options.ToWallClock(value);
+
+    /// <inheritdoc />
+    public DateTime ToWallClock(DateTime value) => _options.ToWallClock(value);
+
+    /// <inheritdoc />
+    public DateTime? ToWallClock(DateTime? value) => _options.ToWallClock(value);
+}
+
+/// <summary>
+/// 兼容旧代码的静态时间门面。<strong>框架的 Web/持久化路径已不再自动配置或使用它</strong>：
+/// 请优先注入 <see cref="ICloudLClock"/>。手工调用 <see cref="Configure"/> 仍会影响直接调用
+/// <see cref="Now"/> 以及没有注入时钟时的持久化兼容回退。
+/// </summary>
 public static class CloudLTime
 {
     private static TimeOptions _current = new();
@@ -107,7 +194,7 @@ public static class CloudLTime
     /// <summary>当前生效的配置。</summary>
     public static TimeOptions Current => _current;
 
-    /// <summary>按配置初始化（由 <c>AddCloudLAspNetCore</c> 调用）。</summary>
+    /// <summary>手工配置旧静态门面（Web 的 <c>AddCloudLTime</c> 已不再自动调用它；请优先注册 <see cref="ICloudLClock"/>）。</summary>
     public static void Configure(TimeOptions? options) => _current = options ?? new TimeOptions();
 
     /// <summary>当前的墙上钟时间。</summary>

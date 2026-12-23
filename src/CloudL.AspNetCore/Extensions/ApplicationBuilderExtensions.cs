@@ -1,4 +1,5 @@
 using CloudL.AspNetCore.Logging;
+using CloudL.AspNetCore.HttpApi.Middlewares;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +18,17 @@ public static class ApplicationBuilderExtensions
 
     /// <summary>超过该大小的请求体不做缓冲。</summary>
     private const long MaxBufferedBodySize = 64 * 1024;
+
+    /// <summary>
+    /// 启用框架的统一异常中间件；异常由 DI 中的 <c>IExceptionMapper</c> 映射，默认使用
+    /// <see cref="CloudL.AspNetCore.HttpApi.Exceptions.DefaultExceptionMapper"/>。
+    /// </summary>
+    public static IApplicationBuilder UseCloudLExceptionHandling(this IApplicationBuilder app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        return app.UseMiddleware<ExceptionHandlingMiddleware>();
+    }
 
     /// <summary>
     /// 只为"需要事后回读请求体"的请求启用请求体缓冲：<strong>非 multipart 且体积可控</strong>。

@@ -69,6 +69,11 @@ public class DiagnosticController : BaseApiController
     [EnableRateLimiting(RateLimitPolicies.Auth)]
     public ActionResult<ApiResponse<string>> Limited() => OkResponse("ok");
 
+    /// <summary>抛出只存在于测试程序集的异常：由自定义 IExceptionMapper 接管映射。</summary>
+    [HttpGet("teapot")]
+    public ActionResult<ApiResponse<string>> Teapot() =>
+        throw new TestTeapotException("自定义映射：我是一个茶壶");
+
     /// <summary>回显结果（属性名本身就是 snake_case，避免与命名约定冲突）。</summary>
     public sealed record EchoResult(int page_index, int page_size);
 }

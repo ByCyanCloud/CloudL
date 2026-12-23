@@ -1,11 +1,13 @@
 using CloudL.AspNetCore.Startup;
 using CloudL.AspNetCore.HttpApi.Swagger;
 using CloudL.Domain.Shared.Time;
+using System.ComponentModel.DataAnnotations;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text;
 using CloudL.AspNetCore.Configuration;
 using CloudL.AspNetCore.HttpApi.Extensions;
+using CloudL.AspNetCore.HttpApi.Exceptions;
 using CloudL.AspNetCore.HttpApi.Filters;
 using CloudL.AspNetCore.Infrastructure.Services;
 using CloudL.AspNetCore.Json;
@@ -34,6 +36,7 @@ public static class ServiceCollectionExtensions
 {
     /// <summary>
     /// 注册 ASP.NET Core 集成：配置校验、当前用户、密码哈希、Refresh Token、JWT 认证、CORS 与 HTTP 客户端。
+    /// 全量总装入口；只需要其中一部分能力时，请单独调用对应的按需入口。
     /// </summary>
     /// <remarks>
     /// 配置项缺失或非法会在<strong>应用启动阶段</strong>直接抛出异常（ValidateOnStart），
@@ -46,15 +49,113 @@ public static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        services.AddOptions<JwtOptions>()
-            .Bind(configuration.GetSection(JwtOptions.SectionName))
+        services.AddCloudLTime(configuration);
+        services.AddCloudLSensitiveDataLogging(configuration);
+        services.AddCloudLExceptionHandling();
+
+        services.AddCloudLJwtAuthentication(configuration);
+        services.AddCloudLAccountSecurity(configuration);
+        services.AddCloudLHttpClients(configuration);
+        services.AddCloudLCors(configuration);
+        services.AddCloudLRateLimiting(configuration);
+
+        // 启动信息：等服务真正开始监听后输出运行环境与监听地址（零配置，业务项目无需改动）
+        services.AddHostedService<StartupInfoLogger>();
+
+        return services;
+    }
+
+    /// <summary>
+    /// 只注册日志敏感信息策略（<c>Logging:RevealSensitiveDataInLogs</c> 与
+    /// <see cref="ISensitiveDataLogPolicy"/>），供单独使用验证过滤器、异常中间件等场景按需组合。
+    /// </summary>
+    public static IServiceCollection AddCloudLSensitiveDataLogging(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        // 日志敏感信息开关：Logging:RevealSensitiveDataInLogs，默认 true（明文）。
+        // 只用 IOptions（启动期定型）—— 装配阶段（如 UseCloudLRequestLogging）会解析一次并捕获这个单例。
+        services.AddOptions<SensitiveDataLoggingOptions>()
+            .Bind(configuration.GetSection(SensitiveDataLoggingOptions.SectionName));
+
+        services.TryAddSingleton<ISensitiveDataLogPolicy, SensitiveDataLogPolicy>();
+
+        return services;
+    }
+
+    /// <summary>
+    /// 注册异常映射策略的默认实现（<see cref="IExceptionMapper"/> → <see cref="DefaultExceptionMapper"/>）。
+    /// 在调用之后注册自定义 <see cref="IExceptionMapper"/> 即可覆盖；旧的手工构造中间件仍使用默认映射。
+    /// </summary>
+    public static IServiceCollection AddCloudLExceptionHandling(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        services.TryAddSingleton<IExceptionMapper, DefaultExceptionMapper>();
+
+        return services;
+    }
+
+    /// <summary>
+    /// 只注册并校验时间口径（<c>Time:Clock</c>），随后立即生效；不要求启用整套安全或 HTTP 服务。
+    /// </summary>
+    /// <remarks>
+    /// 非法口径在<strong>服务注册阶段</strong>就失败（早于宿主启动与第一次写入实体）。
+    /// 时钟以 <see cref="ICloudLClock"/> 注册到当前容器的 DI，不写进程级 <see cref="CloudLTime"/> 静态，
+    /// 因此同进程多个宿主可以拥有不同口径。需要自定义时钟请在调用本方法<strong>之后</strong>覆盖注册。
+    /// </remarks>
+    public static IServiceCollection AddCloudLTime(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        // 时间口径：本框架不存储时区，库里就是墙上钟时间。
+        // Clock = Utc（默认）/ 固定偏移（如 +08:00，与服务器时区无关）/ Local（跟随服务器时区）。
+        // ⚠️ 选 Local 时必须把运行环境时区钉死（容器 TZ=Asia/Shanghai），否则不同环境会写出不同的墙上钟。
+        services.AddOptions<TimeOptions>()
+            .Bind(configuration.GetSection(TimeOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
-        services.AddOptions<CorsOptions>()
-            .Bind(configuration.GetSection(CorsOptions.SectionName))
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
+        var timeOptions = configuration.GetSection(TimeOptions.SectionName).Get<TimeOptions>() ?? new TimeOptions();
+        var validationResults = new List<ValidationResult>();
+
+        if (!Validator.TryValidateObject(
+                timeOptions,
+                new ValidationContext(timeOptions),
+                validationResults,
+                validateAllProperties: true))
+        {
+            var detail = string.Join(
+                "；",
+                validationResults
+                    .Select(result => result.ErrorMessage)
+                    .Where(message => !string.IsNullOrWhiteSpace(message)));
+
+            throw new InvalidOperationException($"{TimeOptions.SectionName} 配置无效：{detail}");
+        }
+
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<ICloudLClock>(serviceProvider =>
+            new CloudLClock(timeOptions, serviceProvider.GetRequiredService<TimeProvider>()));
+
+        return services;
+    }
+
+    /// <summary>
+    /// 只注册账户安全默认实现（密码哈希、Refresh Token 存储、登录失败锁定），不启用 JWT 与 MVC。
+    /// </summary>
+    public static IServiceCollection AddCloudLAccountSecurity(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
 
         services.AddOptions<PasswordHasherOptions>()
             .Bind(configuration.GetSection(PasswordHasherOptions.SectionName))
@@ -66,43 +167,59 @@ public static class ServiceCollectionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
-        // 日志敏感信息开关：Logging:RevealSensitiveDataInLogs，默认 true（明文）。
-        // 只用 IOptions（启动期定型）—— 装配阶段（如 UseCloudLRequestLogging）会解析一次并捕获这个单例。
-        services.AddOptions<SensitiveDataLoggingOptions>()
-            .Bind(configuration.GetSection(SensitiveDataLoggingOptions.SectionName));
-
-        services.TryAddSingleton<ISensitiveDataLogPolicy, SensitiveDataLogPolicy>();
-
+        // 登录锁定与 Refresh Token 存储依赖 TimeProvider；随账户安全模块一起注册，单独采用时也自洽。
         services.TryAddSingleton(TimeProvider.System);
-        services.AddHttpContextAccessor();
-
         services.TryAddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
         services.TryAddSingleton<IRefreshTokenStore, InMemoryRefreshTokenStore>();
         services.TryAddSingleton<ILoginAttemptGuard, InMemoryLoginAttemptGuard>();
-        services.TryAddScoped<ICurrentUser, CurrentUser>();
-        services.TryAddScoped<IJwtTokenService, JwtTokenService>();
-        services.TryAddScoped<IHttpClientService, HttpClientService>();
 
-        AddCloudLHttpClients(services, configuration);
-        services.AddCloudLJwtAuthentication();
-        services.AddCloudLCors(configuration);
-        services.AddCloudLRateLimiting(configuration);
+        return services;
+    }
 
-        // 时间口径：本框架不存储时区，库里就是墙上钟时间。
-        // Clock = Utc（默认）/ 固定偏移（如 +08:00，与服务器时区无关）/ Local（跟随服务器时区）。
-        // ⚠️ 选 Local 时必须把运行环境时区钉死（容器 TZ=Asia/Shanghai），否则不同环境会写出不同的墙上钟。
-        services.AddOptions<TimeOptions>()
-            .Bind(configuration.GetSection(TimeOptions.SectionName))
+    /// <summary>
+    /// 按需注册 JWT 认证及其配置绑定、当前用户与令牌签发服务；不包含 MVC、CORS 或限流。
+    /// </summary>
+    public static IServiceCollection AddCloudLJwtAuthentication(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        services.AddOptions<JwtOptions>()
+            .Bind(configuration.GetSection(JwtOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
-        CloudLTime.Configure(configuration.GetSection(TimeOptions.SectionName).Get<TimeOptions>());
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddHttpContextAccessor();
+        services.TryAddScoped<ICurrentUser, CurrentUser>();
+        services.TryAddScoped<IJwtTokenService, JwtTokenService>();
 
-        // 启动信息：等服务真正开始监听后输出运行环境与监听地址（零配置，业务项目无需改动）
-        services.AddHostedService<StartupInfoLogger>();
+        return services.AddCloudLJwtAuthentication();
+    }
 
+    /// <summary>
+    /// 原子化注册统一 Web 交付约定：MVC、snake_case JSON、验证过滤器与敏感日志策略。
+    /// 不注册 JWT、CORS、限流或账户安全实现，适合只需要统一响应/验证的 API 按需组合。
+    /// </summary>
+    /// <returns>可继续链式追加 <c>AddApplicationPart</c> 等 MVC 配置的构建器。</returns>
+    public static IMvcBuilder AddCloudLControllers(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
 
-        return services;
+        services.AddCloudLSensitiveDataLogging(configuration);
+        services.AddCloudLExceptionHandling();
+
+        // 关闭默认的 ModelState 自动 400，统一由框架的 ValidationFilter 输出 ApiResponse。
+        services.Configure<ApiBehaviorOptions>(options => options.SuppressModelStateInvalidFilter = true);
+
+        return services
+            .AddControllers(options => options.Filters.Add<ValidationFilter>())
+            .AddCloudLJsonOptions();
     }
 
     /// <summary>
@@ -128,6 +245,8 @@ public static class ServiceCollectionExtensions
 
     /// <summary>
     /// 注册 JWT Bearer 认证，并让 401 / 403 也返回统一的 <see cref="ApiResponse"/>。
+    /// <para>本重载<strong>不绑定配置与签发服务</strong>；完整按需注册请调用带
+    /// <see cref="IConfiguration"/> 的重载。</para>
     /// </summary>
     public static IServiceCollection AddCloudLJwtAuthentication(this IServiceCollection services)
     {
@@ -201,6 +320,11 @@ public static class ServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
+
+        services.AddOptions<CorsOptions>()
+            .Bind(configuration.GetSection(CorsOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
 
         var cors = new CorsOptions();
         configuration.GetSection(CorsOptions.SectionName).Bind(cors);
@@ -314,8 +438,18 @@ public static class ServiceCollectionExtensions
         return app;
     }
 
-    private static void AddCloudLHttpClients(IServiceCollection services, IConfiguration configuration)
+    /// <summary>
+    /// 只注册具名 HTTP 客户端及其配置绑定。
+    /// </summary>
+    public static IServiceCollection AddCloudLHttpClients(this IServiceCollection services, IConfiguration configuration)
     {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        services.AddOptions();
+        services.AddHttpContextAccessor();
+        services.TryAddScoped<IHttpClientService, HttpClientService>();
+
         var sections = configuration.GetSection(HttpClientEntryOptions.SectionName).GetChildren().ToList();
 
         if (sections.All(section =>
@@ -350,6 +484,8 @@ public static class ServiceCollectionExtensions
                 client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             });
         }
+
+        return services;
     }
 
     private static async Task WriteAuthFailureAsync(
@@ -368,22 +504,22 @@ public static class ServiceCollectionExtensions
 
         var authHeader = sensitiveDataLogPolicy.FormatAuthorizationHeader(
             httpContext.Request.Headers.Authorization.ToString());
+        var queryString = sensitiveDataLogPolicy.FormatQueryString(
+            httpContext.Request.QueryString.Value);
 
         logger.LogWarning(
             "认证/授权失败: {Message}\n{Method} {Path}{QueryString}\n[Auth]\n{AuthHeader}",
             message,
             httpContext.Request.Method,
             httpContext.Request.Path,
-            httpContext.Request.QueryString,
+            queryString,
             authHeader);
 
         if (httpContext.Response.HasStarted)
             return;
 
-        httpContext.Response.StatusCode = statusCode;
-        httpContext.Response.ContentType = "application/json; charset=utf-8";
-        await httpContext.Response
-            .WriteAsync(CloudLJson.Serialize(ApiResponse.Fail(businessCode, message)))
+        await ApiResponseWriter
+            .WriteAsync(httpContext, statusCode, ApiResponse.Fail(businessCode, message))
             .ConfigureAwait(false);
     }
 

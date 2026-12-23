@@ -136,6 +136,33 @@ public class SqlSugarDomainEventTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateAsync_WithStaleEntityRowVersion_ShouldThrowWithoutExplicitToken()
+    {
+        var item = new EventTestItem { Name = "e" };
+        await _repository.AddAsync(item);
+
+        var first = await _repository.FindSingleAsync(x => x.Id == item.Id);
+        var second = await _repository.FindSingleAsync(x => x.Id == item.Id);
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+
+        // 模拟另一个编辑者先提交：second 上携带的 RowVersion 立即变成过期令牌。
+        first!.Name = "e-first";
+        await _repository.UpdateAsync(first);
+
+        second!.Name = "e-second";
+        second.Touch();
+        var before = Dispatcher.Events.Count;
+
+        // 不再要求调用方显式传 expectedRowVersion：默认重载也必须拒绝覆盖。
+        await Assert.ThrowsAsync<ConcurrencyConflictException>(() => _repository.UpdateAsync(second));
+
+        Assert.Equal(before, Dispatcher.Events.Count);
+        var reloaded = await _repository.FindSingleAsync(x => x.Id == item.Id);
+        Assert.Equal("e-first", reloaded!.Name);
+    }
+
+    [Fact]
     public async Task UpdateAsync_WithCorrectToken_ShouldSucceedAndAdvanceToken()
     {
         var item = new EventTestItem { Name = "d" };
@@ -152,6 +179,42 @@ public class SqlSugarDomainEventTests : IDisposable
         var reloaded = await _repository.FindSingleAsync(x => x.Id == item.Id);
         Assert.Equal("d-updated", reloaded!.Name);
         Assert.NotEqual(token, reloaded.RowVersion);      // 令牌已前进
+    }
+
+    [Fact]
+    public async Task CommitDispatch_HandlerWritesEntity_ShouldDispatchNewEventImmediately()
+    {
+        var outer = new EventTestItem { Name = "outer" };
+        outer.Touch();
+        var nested = new EventTestItem { Name = "nested" };
+        var dispatcher = Dispatcher;
+        var handlerRan = false;
+
+        dispatcher.OnDispatchAsync = async _ =>
+        {
+            if (handlerRan)
+                return;
+
+            handlerRan = true;
+            nested.Touch();
+
+            // 处理器提交后的写操作属于新事务：这次 AddAsync 必须立刻分发自己的事件，
+            // 不能因为 _transactionDepth 尚未归零而滞留在已经取走的延迟队列里。
+            await _repository.AddAsync(nested);
+        };
+
+        try
+        {
+            await _unitOfWork.ExecuteInTransactionAsync(async _ => await _repository.AddAsync(outer));
+        }
+        finally
+        {
+            dispatcher.OnDispatchAsync = null;
+        }
+
+        Assert.True(handlerRan);
+        Assert.Equal(2, dispatcher.Events.Count);
+        Assert.Equal(1, await _repository.CountAsync(item => item.Id == nested.Id));
     }
 }
 
@@ -177,10 +240,14 @@ public sealed class CapturingDispatcher : IDomainEventDispatcher
 
     public IReadOnlyList<IDomainEvent> Events => _events;
 
-    public Task DispatchAsync(IEnumerable<IDomainEvent> domainEvents, CancellationToken cancellationToken = default)
-    {
-        _events.AddRange(domainEvents);
+    public Func<IReadOnlyCollection<IDomainEvent>, Task>? OnDispatchAsync { get; set; }
 
-        return Task.CompletedTask;
+    public async Task DispatchAsync(IEnumerable<IDomainEvent> domainEvents, CancellationToken cancellationToken = default)
+    {
+        var batch = domainEvents.ToArray();
+        _events.AddRange(batch);
+
+        if (OnDispatchAsync is not null)
+            await OnDispatchAsync(batch);
     }
 }

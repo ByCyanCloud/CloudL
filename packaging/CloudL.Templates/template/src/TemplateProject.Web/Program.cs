@@ -7,10 +7,7 @@
 using CloudL.Application;
 using CloudL.AspNetCore.Configuration;
 using CloudL.AspNetCore.Extensions;
-using CloudL.AspNetCore.HttpApi.Filters;
-using CloudL.AspNetCore.HttpApi.Middlewares;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Mvc;
 using Serilog;
 using TemplateProject.Application;
 using TemplateProject.Application.Contracts.Dtos;
@@ -44,14 +41,8 @@ builder.Services.AddProjectInfrastructure(builder.Configuration);
 builder.Services.AddProjectApplication();
 builder.Services.AddProjectEntityFrameworkCore<AppDbContext>(builder.Configuration);
 
-// ---------- MVC：统一 JSON 约定 + 模型验证过滤器 ----------
-// 关闭默认的 ModelState 自动 400，改由框架的 ValidationFilter 输出统一响应体
-builder.Services.Configure<ApiBehaviorOptions>(options =>
-    options.SuppressModelStateInvalidFilter = true);
-
-builder.Services
-    .AddControllers(options => options.Filters.Add<ValidationFilter>())
-    .AddCloudLJsonOptions();
+// ---------- MVC：统一 JSON、验证过滤器与统一响应体（一次完成） ----------
+builder.Services.AddCloudLControllers(builder.Configuration);
 
 // ---------- 授权 ----------
 builder.Services.AddAuthorization(options =>
@@ -87,7 +78,7 @@ app.UseCloudLRequestBodyBuffering();
 // 请求日志：每个请求一条摘要（query 中的敏感参数自动脱敏）；/health、/swagger 降级为 Verbose
 app.UseCloudLRequestLogging();
 
-app.UseMiddleware<ExceptionHandlingMiddleware>();
+app.UseCloudLExceptionHandling();
 
 if (app.Environment.IsDevelopment())
 {

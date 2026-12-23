@@ -4,7 +4,6 @@ using System.Net;
 using System.Net.Sockets;
 using System.Threading.RateLimiting;
 using CloudL.AspNetCore.HttpApi.Extensions;
-using CloudL.AspNetCore.Json;
 using CloudL.Domain.Shared.Constants;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -157,10 +156,9 @@ public static class RateLimitingExtensions
             httpContext.Request.Path,
             ResolveClientKey(httpContext));
 
-        httpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-        httpContext.Response.ContentType = "application/json; charset=utf-8";
-
         var payload = ApiResponse.Fail(ErrorCodes.TooManyRequests, "请求过于频繁，请稍后再试");
-        await httpContext.Response.WriteAsync(CloudLJson.Serialize(payload), cancellationToken).ConfigureAwait(false);
+        await ApiResponseWriter
+            .WriteAsync(httpContext, StatusCodes.Status429TooManyRequests, payload, cancellationToken)
+            .ConfigureAwait(false);
     }
 }

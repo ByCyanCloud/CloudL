@@ -23,13 +23,22 @@ namespace CloudL.SqlSugar;
 public class SqlSugarMigrationRunner
 {
     private readonly ISqlSugarClient _client;
+    private readonly ICloudLClock _clock;
 
     /// <summary>构造迁移执行器。</summary>
     public SqlSugarMigrationRunner(ISqlSugarClient client)
+        : this(client, null)
+    {
+    }
+
+    /// <summary>构造迁移执行器并使用指定的墙上钟。</summary>
+    /// <remarks>未显式传入时回退旧静态 <c>CloudLTime</c> 口径；Web 应用通常应传入 DI 中的 <see cref="ICloudLClock"/>。</remarks>
+    public SqlSugarMigrationRunner(ISqlSugarClient client, ICloudLClock? clock)
     {
         ArgumentNullException.ThrowIfNull(client);
 
         _client = client;
+        _clock = clock ?? new CloudLClock(CloudLTime.Current);
     }
 
     /// <summary>
@@ -88,7 +97,7 @@ public class SqlSugarMigrationRunner
                 {
                     Version = version,
                     // 与框架其它时间列同口径：墙上钟、Kind=Unspecified
-                    AppliedAt = CloudLTime.Now()
+                    AppliedAt = _clock.Now()
                 }).ExecuteCommandAsync().ConfigureAwait(false);
 
                 await _client.Ado.CommitTranAsync().ConfigureAwait(false);

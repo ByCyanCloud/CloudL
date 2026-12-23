@@ -1,8 +1,10 @@
 using CloudL.Domain.Shared.Persistence;
+using CloudL.Domain.Shared.Time;
 using CloudL.Domain.Repositories;
 using CloudL.EntityFrameworkCore.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace CloudL.EntityFrameworkCore;
 
@@ -38,14 +40,34 @@ public static class EntityFrameworkCoreModule
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configureDatabase);
 
-        // 启动即失败：同一应用不允许同时启用两套持久化（详见 CONTRACT.md）
-        if (services.Any(descriptor => descriptor.ServiceType == typeof(PersistenceProvider)))
+        // 启动即失败：同一应用不允许同时启用两套持久化（详见 CONTRACT.md）。
+        // 同时给出可区分的报错：重复注册 EF（或注册多个 CloudL DbContext）不是“启用了 SqlSugar”，
+        // 不要把这种情况误报成 ORM 混用。
+        var existingProvider = services
+            .FirstOrDefault(descriptor => descriptor.ServiceType == typeof(PersistenceProvider))
+            ?.ImplementationInstance as PersistenceProvider;
+
+        if (existingProvider is not null)
+        {
+            if (existingProvider.Kind != PersistenceProviderKind.EntityFrameworkCore)
+            {
+                throw new InvalidOperationException(
+                    "本应用已启用另一套持久化实现（SqlSugar）。同一个项目只允许一套 ORM，请二选一。");
+            }
+
             throw new InvalidOperationException(
-                "本应用已启用另一套持久化实现（SqlSugar）。同一个项目只允许一套 ORM，请二选一。");
+                "本应用已启用 CloudL.EntityFrameworkCore；当前只支持一个 CloudL DbContext，" +
+                "请勿重复调用 AddCloudLEntityFrameworkCore。");
+        }
 
         services.AddSingleton(new PersistenceProvider(PersistenceProviderKind.EntityFrameworkCore));
+        services.TryAddSingleton<ICloudLClock>(_ => new CloudLClock(CloudLTime.Current));
 
-        services.AddDbContext<TContext>((_, options) => configureDatabase(options));
+        services.AddDbContext<TContext>((serviceProvider, options) =>
+        {
+            configureDatabase(options);
+            options.UseCloudLClock(serviceProvider.GetRequiredService<ICloudLClock>());
+        });
 
         // 让基类可被注入：仓储与工作单元只依赖 FrameworkDbContext，而不耦合具体业务 Context
         services.AddScoped<FrameworkDbContext>(serviceProvider =>

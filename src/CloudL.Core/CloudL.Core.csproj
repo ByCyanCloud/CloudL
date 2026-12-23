@@ -16,4 +16,12 @@
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
 
+  <!--
+    两个持久化包共用同一份实体审计/并发字段变更规则（internal，不扩大公开 API 面）。
+  -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="CloudL.EntityFrameworkCore" />
+    <InternalsVisibleTo Include="CloudL.SqlSugar" />
+  </ItemGroup>
+
 </Project>

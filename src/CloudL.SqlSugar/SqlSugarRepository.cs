@@ -12,6 +12,7 @@ using CloudL.Application.Contracts.IServices;
 using CloudL.Domain.Entities;
 using CloudL.Domain.Repositories;
 using CloudL.Domain.Shared.Time;
+using Microsoft.Extensions.DependencyInjection;
 using SqlSugar;
 
 namespace CloudL.SqlSugar;
@@ -27,9 +28,11 @@ namespace CloudL.SqlSugar;
 /// <see cref="FindSingleForUpdateAsync"/> 与普通查询一致（取出实体、修改后显式 <see cref="UpdateAsync(TEntity, CancellationToken)"/>）。</para>
 /// <para><strong>领域事件</strong>：写操作<strong>成功后</strong>把实体上的事件交给 <see cref="SqlSugarUnitOfWork"/>；
 /// 不在事务内则立刻分发，在事务内则等提交后分发、回滚则丢弃。</para>
-/// <para><strong>乐观锁</strong>：<see cref="UpdateAsync(TEntity, Guid, CancellationToken)"/> 会按期望令牌做条件更新，
-/// 受影响行数为 0 时抛并发冲突（与 EF 的 <c>DbUpdateConcurrencyException</c> 语义对应）；
-/// 无参重载只推进令牌、不做冲突检测。</para>
+/// <para><strong>乐观锁</strong>：<see cref="UpdateAsync(TEntity, CancellationToken)"/> 与
+/// <see cref="UpdateAsync(TEntity, Guid, CancellationToken)"/> 都按期望令牌做条件更新，
+/// 受影响行数为 0 时抛并发冲突（与 EF 的 <c>DbUpdateConcurrencyException</c> 语义对应）。
+/// 无参重载的期望令牌取实体当前携带的 <see cref="Entity.RowVersion"/>；需要独立传入令牌时用带
+/// <c>expectedRowVersion</c> 的重载。</para>
 /// </remarks>
 public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TKey>
     where TEntity : Entity<TKey>, new()
@@ -43,9 +46,13 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
 
     /// <summary>当前用户：用于填充审计人字段（与 EF 侧 ApplyAuditFields 同源）。</summary>
     protected ICurrentUser? CurrentUser { get; }
+
+    /// <summary>注入的墙上钟；手工构造未提供时回退旧静态口径。</summary>
+    protected ICloudLClock Clock { get; }
+
     /// <summary>构造仓储（可选工作单元；DI 会自动选择可解析参数最多的构造函数）。</summary>
     public SqlSugarRepository(ISqlSugarClient client, SqlSugarUnitOfWork? unitOfWork = null)
-        : this(client, unitOfWork, null)
+        : this(client, unitOfWork, null, null)
     {
     }
 
@@ -54,12 +61,24 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
         ISqlSugarClient client,
         SqlSugarUnitOfWork? unitOfWork,
         ICurrentUser? currentUser)
+        : this(client, unitOfWork, currentUser, null)
+    {
+    }
+
+    /// <summary>构造仓储：含当前用户与注入时钟；DI 使用本构造函数。</summary>
+    [ActivatorUtilitiesConstructor]
+    public SqlSugarRepository(
+        ISqlSugarClient client,
+        SqlSugarUnitOfWork? unitOfWork,
+        ICurrentUser? currentUser = null,
+        ICloudLClock? clock = null)
     {
         ArgumentNullException.ThrowIfNull(client);
 
         Client = client;
         UnitOfWork = unitOfWork;
         CurrentUser = currentUser;
+        Clock = clock ?? new CloudLClock(CloudLTime.Current);
     }
 
     /// <summary>实体查询对象。</summary>
@@ -146,32 +165,42 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
     }
 
     /// <inheritdoc />
-    /// <remarks>推进乐观锁令牌但不做冲突检测；需要检测请用 <see cref="UpdateAsync(TEntity, Guid, CancellationToken)"/>。</remarks>
-    public virtual async Task UpdateAsync(TEntity entity, CancellationToken cancellationToken = default)
+    /// <remarks>
+    /// 以实体当前携带的 <see cref="Entity.RowVersion"/> 作为期望令牌做乐观锁条件更新；
+    /// 若实体不是从查询结果而来（令牌不是数据库中的原始值），会抛 <see cref="ConcurrencyConflictException"/>，
+    /// 而不是静默覆盖。需要按单独拿到的期望令牌更新时用
+    /// <see cref="UpdateAsync(TEntity, Guid, CancellationToken)"/>。
+    /// </remarks>
+    public virtual Task UpdateAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
-        RefreshAuditAndToken(entity);
-
-        await Client.Updateable(entity).ExecuteCommandAsync().ConfigureAwait(false);
-
-        await CollectEventsAsync(entity, cancellationToken).ConfigureAwait(false);
+        return UpdateCoreAsync(entity, entity.RowVersion, cancellationToken);
     }
 
     /// <summary>
     /// 按<strong>期望的乐观锁令牌</strong>更新：只有库里当前令牌等于 <paramref name="expectedRowVersion"/> 时才更新。
     /// </summary>
     /// <remarks>
-    /// SqlSugar 没有变更跟踪，拿不到"原始令牌"，因此由调用方显式传入（通常来自查询到的实体）。
-    /// 受影响行数为 0 说明数据已被他人修改 —— 抛并发冲突并不再分发领域事件。
+    /// 适用于期望令牌来自请求参数、快照或其它独立来源的场景。无参重载已经会用实体当前携带的
+    /// <see cref="Entity.RowVersion"/> 做同样的并发检测。受影响行数为 0 说明数据已被他人修改 ——
+    /// 抛并发冲突并不再分发领域事件。
     /// </remarks>
-    public virtual async Task UpdateAsync(
+    public virtual Task UpdateAsync(
         TEntity entity,
         Guid expectedRowVersion,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
+        return UpdateCoreAsync(entity, expectedRowVersion, cancellationToken);
+    }
+
+    private async Task UpdateCoreAsync(
+        TEntity entity,
+        Guid expectedRowVersion,
+        CancellationToken cancellationToken)
+    {
         RefreshAuditAndToken(entity);
 
         var affected = await Client.Updateable(entity)
@@ -255,15 +284,7 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
     private void RefreshAuditAndToken(TEntity entity)
     {
         NormalizeWallClock(entity);
-        if (entity is IAuditable auditable)
-        {
-            auditable.UpdatedAt = CloudLTime.Now();
-
-        if (CurrentUser?.UserId is { } userId)
-            auditable.UpdatedBy = userId;
-        }
-
-        entity.RowVersion = Guid.NewGuid();
+        EntityLifecycle.MarkModified(entity, CurrentUser?.UserId, Clock.Now());
     }
 
     /// <summary>把实体上待分发的领域事件交给工作单元（并清空实体上的事件，避免重复分发）。</summary>
@@ -286,7 +307,7 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
     /// 插入前补齐主键：SqlSugar 不会自动生成主键，键为默认值时所有行会互相覆盖。
     /// Guid 主键由框架补齐；其它类型请在建实体时传入主键，否则给出明确错误。
     /// </summary>
-    private static void EnsureKey(TEntity entity)
+    private void EnsureKey(TEntity entity)
     {
         NormalizeWallClock(entity);   // 墙上钟守卫（与 EF 侧同一意图）
         if (!EqualityComparer<TKey>.Default.Equals(entity.Id, default!))
@@ -308,7 +329,7 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
     /// 与 EF 侧 <c>FrameworkDbContext</c> 的守卫同一意图 —— 否则写 PostgreSQL 会直接抛异常（表现为 500），
     /// 写 SqlServer/Sqlite 则会静默存入口径错误的时间。属性清单按类型缓存，避免每次写入都反射扫描。
     /// </summary>
-    private static void NormalizeWallClock(TEntity entity)
+    private void NormalizeWallClock(TEntity entity)
     {
         var properties = WallClockProperties.GetOrAdd(typeof(TEntity), static type =>
             type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
@@ -320,7 +341,7 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
         {
             if (property.GetValue(entity) is DateTime value && value.Kind != DateTimeKind.Unspecified)
             {
-                property.SetValue(entity, CloudLTime.ToWallClock(value));
+                property.SetValue(entity, Clock.ToWallClock(value));
             }
         }
     }
@@ -332,7 +353,6 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
     {
         EnsureKey(entity);
 
-        if (entity is IAuditable auditable && CurrentUser?.UserId is { } userId)
-            auditable.CreatedBy = userId;
+        EntityLifecycle.MarkCreated(entity, CurrentUser?.UserId, Clock.Now());
     }
 }

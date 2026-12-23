@@ -36,6 +36,9 @@ public abstract class Entity : BaseEntity
     /// <summary>创建时间（按 <c>Time:Clock</c> 口径的墙上钟，<c>Kind=Unspecified</c>）。</summary>
     public DateTime CreatedAt { get; protected set; }
 
+    /// <summary>持久化实现写入审计时间时使用（业务实体不能在自身层次之外直接设置）。</summary>
+    internal void SetCreatedAt(DateTime value) => CreatedAt = value;
+
     /// <summary>并发令牌（乐观锁）。</summary>
     public Guid RowVersion { get; set; } = Guid.NewGuid();
 

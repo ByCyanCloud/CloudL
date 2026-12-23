@@ -3,7 +3,7 @@ namespace CloudL.AspNetCore.Configuration;
 /// <summary>
 /// 日志敏感信息开关，对应配置节 <c>Logging</c> 下的 <c>RevealSensitiveDataInLogs</c>：
 /// <list type="bullet">
-///   <item><c>true</c>（<strong>默认</strong>）：<c>[Auth]</c> 请求头、<c>[Body]</c> 请求体、请求日志摘要里的 query
+///   <item><c>true</c>（<strong>默认</strong>）：<c>[Auth]</c> 请求头、<c>[Body]</c> 请求体、请求日志摘要及错误日志 <c>[Request]</c> 行里的 query
 ///         中的敏感值都<strong>按原文</strong>写进日志（不再出现 <c>***</c>）；</item>
 ///   <item><c>false</c>：恢复两层脱敏（按键名 + 按值的形态，见
 ///         <see cref="CloudL.AspNetCore.Logging.SensitiveDataRedactor"/>）。</item>

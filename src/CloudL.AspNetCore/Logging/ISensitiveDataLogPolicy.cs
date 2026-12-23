@@ -6,7 +6,7 @@ namespace CloudL.AspNetCore.Logging;
 /// </summary>
 /// <remarks>
 /// <para><strong>为什么要有这个抽象</strong>：这是一处开关、多条渲染路径共用的决策
-/// （<c>[Auth]</c> 头、<c>[Body]</c> 请求体、请求日志摘要里的 query，外加启动横幅），
+/// （<c>[Auth]</c> 头、<c>[Body]</c> 请求体、请求日志摘要与错误日志 <c>[Request]</c> 行里的 query，外加启动横幅），
 /// 把决策收进一个可注入的只读对象后：
 /// 调用点只依赖接口（显式依赖，不靠静态可变字段）；测试里可以替换成任意一种模式；
 /// 也不会退化成"某处改了全局开关、另一处还在用旧值"的隐藏状态。</para>
@@ -31,7 +31,7 @@ public interface ISensitiveDataLogPolicy
     string FormatBody(string? body);
 
     /// <summary>
-    /// 渲染请求日志摘要里的 query 段（对应输出模板里的 <c>{RedactedQuery}</c> 属性）。
+    /// 渲染 query string：用于请求日志摘要的 <c>{RedactedQuery}</c> 属性，以及验证失败/异常/认证失败日志的 <c>[Request]</c> 行。
     /// 空 query 在两种模式下都渲染为空串。
     /// </summary>
     string FormatQueryString(string? queryString);

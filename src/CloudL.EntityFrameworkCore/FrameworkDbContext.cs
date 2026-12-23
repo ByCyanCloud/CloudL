@@ -6,6 +6,7 @@ using CloudL.Domain.Entities;
 using CloudL.Domain.Shared.Constants;
 using CloudL.Domain.Shared.Exceptions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace CloudL.EntityFrameworkCore;
 
@@ -32,6 +33,7 @@ public abstract class FrameworkDbContext : DbContext
 {
     private readonly IDomainEventDispatcher? _domainEventDispatcher;
     private readonly ICurrentUser? _currentUser;
+    private readonly ICloudLClock _clock;
 
     /// <summary>事务范围内延迟分发的领域事件。</summary>
     private readonly List<IDomainEvent> _deferredDomainEvents = [];
@@ -47,6 +49,10 @@ public abstract class FrameworkDbContext : DbContext
     {
         _domainEventDispatcher = domainEventDispatcher;
         _currentUser = currentUser;
+        // 正常路径由 AddCloudLEntityFrameworkCore 从 DI 挂入时钟；
+        // 手工 new 的context/测试保持旧的静态口径作为兼容回退。
+        _clock = options.FindExtension<CloudLClockOptionsExtension>()?.Clock
+                 ?? new CloudLClock(CloudLTime.Current);
     }
 
     /// <summary>
@@ -147,7 +153,7 @@ public abstract class FrameworkDbContext : DbContext
                     continue;
 
                 if (property.CurrentValue is DateTime value && value.Kind != DateTimeKind.Unspecified)
-                    property.CurrentValue = CloudLTime.ToWallClock(value);
+                    property.CurrentValue = _clock.ToWallClock(value);
             }
         }
 
@@ -162,13 +168,12 @@ public abstract class FrameworkDbContext : DbContext
         {
             throw new ConcurrencyConflictException("数据已被其他用户修改，请刷新后重试", ex);
         }
-        finally
+
+        // 只有本次写入成功才清空事件：保存失败（包括可重试的瞬时故障）时事务会回滚，
+        // 实体上保留的事件必须在执行策略重放委托时仍能被收集；成功后再清空，避免重复分发。
+        foreach (var entry in eventfulEntries)
         {
-            // 无论成功失败都清空，避免下次保存时重复分发
-            foreach (var entry in eventfulEntries)
-            {
-                entry.Entity.ClearDomainEvents();
-            }
+            entry.Entity.ClearDomainEvents();
         }
 
         // 4. 提交成功后再分发；若处在事务延迟范围内，则先攒起来等事务提交
@@ -187,7 +192,7 @@ public abstract class FrameworkDbContext : DbContext
         private void ApplyAuditFields()
         {
             var userId = _currentUser?.UserId;
-            var now = CloudLTime.Now();
+            var now = _clock.Now();
 
             // 遍历所有 Entity（而不是只遍历 IAuditable）：RowVersion 定义在 Entity 上、
             // 且被配置为并发令牌，若只对 IAuditable 推进，普通实体的令牌永不前进、
@@ -197,21 +202,11 @@ public abstract class FrameworkDbContext : DbContext
                 switch (entry.State)
                 {
                     case EntityState.Added:
-                        if (entry.Entity is IAuditable added && userId.HasValue)
-                            added.CreatedBy = userId;
+                        EntityLifecycle.MarkCreated(entry.Entity, userId, now);
                         break;
 
                     case EntityState.Modified:
-                        entry.Entity.RowVersion = Guid.NewGuid();
-
-                        if (entry.Entity is IAuditable modified)
-                        {
-                            modified.UpdatedAt = now;
-
-                            if (userId.HasValue)
-                                modified.UpdatedBy = userId;
-                        }
-
+                        EntityLifecycle.MarkModified(entry.Entity, userId, now);
                         break;
                 }
             }
@@ -232,6 +227,19 @@ public abstract class FrameworkDbContext : DbContext
 
         base.ConfigureConventions(configurationBuilder);
 
+        // 首选：由提供程序包在 UseCloudL* 中挂载自己的约定。新增数据库时只需在提供程序包里维护。
+        var providerConventions = this
+            .GetService<IDbContextOptions>()
+            .FindExtension<CloudLModelConventionsExtension>();
+
+        if (providerConventions is not null)
+        {
+            providerConventions.ConfigureConventions(configurationBuilder);
+            return;
+        }
+
+        // 兼容旧用法：业务直接调用 UseNpgsql / UseDm、没有经过 UseCloudL* 时，保留按名字的兜底分支。
+        // 新提供程序不要往这里加分支；请使用 CloudLModelConventionsExtension（下个大版本会移除本段）。
         // Npgsql 默认把 DateTime 映射成 timestamptz（带时区）；SQL Server 的 datetime2 本来就不带时区
         if (Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true)
         {

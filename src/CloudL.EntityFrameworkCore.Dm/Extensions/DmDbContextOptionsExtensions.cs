@@ -1,4 +1,6 @@
+using CloudL.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace CloudL.EntityFrameworkCore.Extensions;
 
@@ -16,7 +18,7 @@ namespace CloudL.EntityFrameworkCore.Extensions;
 /// 属于<strong>未经真实达梦实例验证</strong>的组合 —— 请先在测试库确认增删改查与迁移，
 /// 官方发布 EF Core 10 版后立即升级本包依赖。</para>
 /// <para>时间列约定：框架不存储时区，达梦侧使用不带时区的 <c>TIMESTAMP</c>
-/// （见 <c>FrameworkDbContext.ConfigureConventions</c>）。</para>
+/// （由本包通过 <see cref="CloudLModelConventionsExtension"/> 提供）。</para>
 /// </remarks>
 public static class DmDbContextOptionsExtensions
 {
@@ -30,6 +32,15 @@ public static class DmDbContextOptionsExtensions
         ArgumentNullException.ThrowIfNull(optionsBuilder);
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
-        return optionsBuilder.UseDm(connectionString);
+        optionsBuilder.UseDm(connectionString);
+
+        ((IDbContextOptionsBuilderInfrastructure)optionsBuilder).AddOrUpdateExtension(
+            new CloudLModelConventionsExtension("Dm", conventions =>
+            {
+                conventions.Properties<DateTime>().HaveColumnType("TIMESTAMP");
+                conventions.Properties<DateTime?>().HaveColumnType("TIMESTAMP");
+            }));
+
+        return optionsBuilder;
     }
 }

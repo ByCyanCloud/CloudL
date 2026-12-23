@@ -157,6 +157,21 @@ public class SqlSugarRepositoryTests
 
         Assert.Contains("只允许一套 ORM", exception.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void AddCloudLEntityFrameworkCore_WhenCalledTwice_ShouldReportDuplicateContextNotMixWithSqlSugar()
+    {
+        var services = new ServiceCollection();
+        services.AddCloudLEntityFrameworkCore<WallClockGuardDbContext>(options =>
+            options.UseSqlite("DataSource=:memory:"));
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            services.AddCloudLEntityFrameworkCore<WallClockGuardDbContext>(options =>
+                options.UseSqlite("DataSource=:memory:")));
+
+        Assert.Contains("只支持一个 CloudL DbContext", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("SqlSugar", exception.Message, StringComparison.Ordinal);
+    }
 }
 
 /// <summary>测试实体（框架实体基类，含审计字段 CreatedAt）。</summary>

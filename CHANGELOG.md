@@ -1,3 +1,83 @@
+## [Unreleased]
+
+> ⚠️ **已有 NuGet 业务项目升级前请先确认以下行为变化**（本批未删除公开成员，ApiCompat 通过；以下不是编译错误，而是运行语义变化）：
+>
+> 1. **SqlSugar 乐观锁变严格**：`UpdateAsync(entity)` 现在会用实体携带的 `RowVersion` 做条件更新；旧代码若直接更新新建/未先查询的实体，
+>    会得到 `ConcurrencyConflictException`（不再静默覆盖）。先查询实体，或改用 `UpdateAsync(entity, expectedRowVersion)`。
+> 2. **`AddCloudLTime` 不再写 `CloudLTime` 静态**：`Time:Clock` 改为注册容器级 `ICloudLClock`。业务代码若直接调用
+>    `CloudLTime.Now()` / `CloudLTime.Configure(...)`，请改为注入 `ICloudLClock`（旧静态只保留为兼容回退）。
+> 3. **`Logging:RevealSensitiveDataInLogs=false` 现在对验证/异常/认证失败日志的 query 也脱敏**；若显式设为 `false`，这些日志里的
+>    `access_token` 等不再明文（默认 `true` 的输出不变）。
+> 4. **领域事件与重试边界修正**：EF 执行策略不再重放提交后的领域事件处理；保存失败不再清空实体上的领域事件；SqlSugar 提交后先结束事务深度再分发事件。
+>    依赖旧行为（例如把事件当重试去重、或在事件处理器里依赖事务内状态）的自定义代码请检查。
+>
+> 框架模板的 `Program.cs` / 模块文件是“复制”而非 NuGet 依赖：升级包不会自动更新它们，建议按 `CONTRACT.md §7` 运行
+> `pwsh ./build/compare-template.ps1 -ProjectPath <项目根>` 合并；不合并也不影响已有 API，但拿不到模板的后续改进。
+
+### 变更
+
+- **Web 注册入口可组合**：`AddCloudLAspNetCore(configuration)` 保留为全量总装入口，内部拆出可单独调用的
+  `AddCloudLTime`、`AddCloudLSensitiveDataLogging`、`AddCloudLJwtAuthentication(configuration)`、
+  `AddCloudLAccountSecurity`、`AddCloudLHttpClients`；新增 `AddCloudLControllers(configuration)`
+  一次完成 MVC、snake_case JSON、`ValidationFilter` 与敏感日志策略装配。模板已改用该入口；
+  只需要统一响应/验证的宿主不必再配置 JWT。
+- **SqlSugar 默认更新启用乐观锁检测**：`UpdateAsync(entity)` 以实体当前携带的 `RowVersion` 为期望令牌做条件更新，
+  受影响行数为 0 时抛 `ConcurrencyConflictException`；保留 `UpdateAsync(entity, expectedRowVersion)` 供独立传入期望令牌。
+  EF 与 SqlSugar 的实体审计/并发字段变更规则抽到 Core 的同一份 internal 实现，减少两边漂移。
+- **`Time:Clock` 提前到注册/启动期校验**：`TimeOptions` 实现 `IValidatableObject`；`AddCloudLTime` 在注册时立即校验并生效，
+  `AddCloudLAspNetCore` 复用同一入口。未知口径或无法解析的偏移不再拖到第一次写入实体才抛异常。
+- **时钟从进程级静态迁移到 DI**：新增 `ICloudLClock` / `CloudLClock`；`AddCloudLTime` 现在注册由
+  `TimeOptions` + `TimeProvider` 组成的容器级时钟，**不再写 `CloudLTime` 静态**。EF Core 通过
+  `CloudLClockOptionsExtension` 把宿主时钟带入 `SaveChanges`，SqlSugar 仓储通过构造注入同一时钟，
+  `SqlSugarMigrationRunner` 新增 `(client, ICloudLClock)` 重载。`JwtTokenService` 使用注入的 UTC `TimeProvider`
+  生成 `iat` / `nbf` / `exp`（`nbf` 与 `exp` 现在来自同一个注入时钟，避免假时钟下 nbf 晚于 exp）。
+- **异常映射成为可替换策略**：新增 `IExceptionMapper` / `ExceptionMapping` / `DefaultExceptionMapper`；
+  `ExceptionHandlingMiddleware` 改为从 DI 取映射器（保留的旧公开构造仍使用默认映射），并新增
+  `AddCloudLExceptionHandling()` 与 `UseCloudLExceptionHandling()`。业务自定义异常不再需要修改框架 `switch`。
+  异常中间件、JWT 认证失败与限流响应统一经由 `ApiResponseWriter` 写出。
+- **EF 数据库模型约定下放到提供程序包**：新增 `CloudLModelConventionsExtension`；
+  `UseCloudLPostgreSql` / `UseCloudLDm` 通过它挂载时间列类型约定，新增提供程序无需修改 `FrameworkDbContext`。
+  核心保留按 `ProviderName` 的旧兜底分支以兼容直接调用 `UseNpgsql` / `UseDm` 的存量项目（下个 major 移除）。
+
+### 修复
+
+- **脱敏模式仍可能泄露 query 里的敏感值**：`ValidationFilter`、`ExceptionHandlingMiddleware` 与 JWT Challenge/Forbidden
+  的日志 `[Request]` 行此前直接记录原始 `QueryString`，即使 `Logging:RevealSensitiveDataInLogs=false`，`access_token` 等仍会明文落盘；
+  现在统一经 `ISensitiveDataLogPolicy.FormatQueryString` 处理（请求摘要此前已经处理）。`true` 时保持原文。
+- **EF 重复注册报错误导**：重复调用 `AddCloudLEntityFrameworkCore` 现在明确提示“当前只支持一个 CloudL DbContext”，
+  不再误报“已启用 SqlSugar”。
+- **传递依赖安全升级**：`Microsoft.Bcl.Cryptography` 固定到 `10.0.16`（原 `10.0.2`），
+  `System.Security.Cryptography.Pkcs` 统一固定到 `10.0.13`（原 `8.0.1` / `9.0.11`），
+  消除 NuGet 审计报告的高危/中危 DoS 告警（GHSA-jhxf-6qff-p2jg、GHSA-846f-f764-76mx、GHSA-2fmv-rv2c-59x7）。
+- **模板冒烟脚本的两个可靠性问题**：每次运行先清理专用包缓存里的 `CloudL.*`，避免版本号未变时 NuGet 复用上一版二进制；
+  健康检查改用 `-SkipHttpErrorCheck`，按脚本原意把数据库未启动时的 503 也视为“已到达探针”（仍拒绝 401/403）。
+- **EF 执行策略可能重放已提交事务**：`ExecuteInTransactionAsync` 原先在 `ExecutionStrategy.ExecuteAsync` 委托内部调用提交后的领域事件分发；
+  若处理器抛出可重试的瞬时异常，策略会把已经提交的业务事务再执行一次。现在延迟范围跨策略存在，**提交成功并退出执行策略之后才分发事件**。
+- **保存失败会丢掉领域事件**：`FrameworkDbContext.SaveChangesCoreAsync` 原先在 `finally` 里无条件清空实体事件，
+  执行策略遇到瞬时保存失败重试时事件已经消失。现在仅在保存成功后清空，失败时事件保留供重试重新收集。
+- **SqlSugar 提交后处理器的新事件会滞留**：`SqlSugarUnitOfWork` 原先在 `_transactionDepth > 0` 时执行提交后的分发，
+  处理器里的新写入会把事件塞进已经取走的延迟队列。现在先结束事务深度并退出 try/catch，再分发事件，处理器写入立即按新事务处理。
+
+### 迁移影响
+
+- **需要业务侧新增 EF 迁移：否。公开 API 仅新增重载/方法，未删除或修改已有签名。**
+- 默认异常映射与 HTTP 响应体不变。自定义 `IExceptionMapper` 返回的 `Message` 会直接返回给调用方，需自行确保不泄露内部信息。
+- `CloudL.EntityFrameworkCore.PostgreSql` 现在项目引用 `CloudL.EntityFrameworkCore`（同版本锁步）；`UseCloudLPostgreSql` 的列类型结果不变。
+- ⚠️ **SqlSugar 行为更严格**：若旧代码把新建/令牌不是数据库原始值的实体直接交给 `UpdateAsync(entity)`，依赖的是无条件覆盖，
+  升级后会得到 `ConcurrencyConflictException`。请先查询实体，或改用 `UpdateAsync(entity, expectedRowVersion)` 明确传入期望令牌；
+  EF 侧不变。
+- `Logging:RevealSensitiveDataInLogs=false` 时，验证失败、异常与认证失败日志中的 query 由明文变为脱敏；
+  默认值 `true` 的日志内容不变。
+- `Time:Clock` 为非法值时现在在服务注册阶段抛 `InvalidOperationException`；合法配置行为不变。
+- ⚠️ `AddCloudLTime` 不再同步 `CloudLTime` 静态。依赖 `CloudLTime.Now()`/`Configure()` 的旧代码仍可手工配置并继续工作，
+  但它与 `Time:Clock` 的自动同步已取消；新代码/非 Web 宿主请注入或注册 `ICloudLClock`。EF/SqlSugar 的实际审计时间走容器时钟。
+- 实体 `CreatedAt` 在插入时由持久化时钟写入（`CreatedAt` 构造占位值不再决定落库值）；手工构造的 EF Context / SqlSugar 仓储
+  未注入时钟时回退 `CloudLTime.Current`（默认 Utc）。
+- EF `SaveChanges` 失败后，实体上的领域事件不会再被无条件清空：如果后续在同一实体上成功保存，事件会在那次成功保存后分发。
+  不打算重试失败实体时，丢弃该实体/上下文即可；需要清理其待发事件可调用 `ClearDomainEvents()`。
+- EF 提交后领域事件处理器抛错仍会向调用方抛出（此时数据已提交，这是既有的“提交后分发”代价），但不再导致事务自动重放。
+- SqlSugar 提交后领域事件处理器里的新写入现在属于独立新事务并立即分发其领域事件；不再滞留在旧事务的延迟队列中。
+
 ## [0.7.5] - 2026-09-30
 
 ### 变更

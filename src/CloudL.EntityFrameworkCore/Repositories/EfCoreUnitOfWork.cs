@@ -54,55 +54,68 @@ public class EfCoreUnitOfWork : IUnitOfWork
         // 必须走执行策略：启用 EnableRetryOnFailure 时，手动事务不放进策略会在运行时抛异常
         var strategy = _dbContext.Database.CreateExecutionStrategy();
 
-        return await strategy.ExecuteAsync(async () =>
+        // 延迟范围在策略之外：策略只负责重放数据库事务，不能把提交之后的领域事件分发也一起重放。
+        var deferral = _dbContext.BeginDomainEventDeferral();
+        TResult result;
+
+        try
         {
-            // 事务范围内延迟领域事件分发（回滚时直接丢弃，不会产生幽灵事件）
-            var deferral = _dbContext.BeginDomainEventDeferral();
-
-            TResult result;
-
-            try
+            result = await strategy.ExecuteAsync(async () =>
             {
-                await using var transaction = await _dbContext.Database
-                    .BeginTransactionAsync(cancellationToken)
-                    .ConfigureAwait(false);
-
                 try
                 {
-                    result = await operation(cancellationToken).ConfigureAwait(false);
+                    await using var transaction = await _dbContext.Database
+                        .BeginTransactionAsync(cancellationToken)
+                        .ConfigureAwait(false);
 
-                    // 收尾：把操作里没有显式提交的变更一起落库
-                    await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                    try
+                    {
+                        var operationResult = await operation(cancellationToken).ConfigureAwait(false);
 
-                    await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                        // 收尾：把操作里没有显式提交的变更一起落库
+                        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+                        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+                        return operationResult;
+                    }
+                    catch
+                    {
+                        try
+                        {
+                            await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (InvalidOperationException)
+                        {
+                            // 提交阶段失败时事务可能已经结束；此时回滚会抛"事务已完成"。
+                            // 原始异常才是要向上抛的那个，因此这里不覆盖它。
+                        }
+
+                        throw;
+                    }
                 }
                 catch
                 {
-                    try
-                    {
-                        await transaction.RollbackAsync(cancellationToken).ConfigureAwait(false);
-                    }
-                    catch (InvalidOperationException)
-                    {
-                        // 提交阶段失败时事务可能已经结束；此时回滚会抛"事务已完成"。
-                        // 原始异常才是要向上抛的那个，因此这里不覆盖它。
-                    }
-
+                    // 这一次尝试失败，策略可能重试。清空本次已攒下的事件，别让重试带上已回滚的事件。
                     _dbContext.DiscardDeferredDomainEvents();
                     throw;
                 }
-            }
-            finally
-            {
-                // 关键：先结束延迟范围，再分发事件。否则处理器内部触发的 SaveChanges 会把新事件
-                // 塞回延迟队列，而队列此刻已被取走 —— 那些事件会被静默丢弃。
-                deferral.Dispose();
-            }
+            }).ConfigureAwait(false);
+        }
+        catch
+        {
+            // 覆盖 BeginTransaction 在进入内层 try 前就失败等场景。
+            _dbContext.DiscardDeferredDomainEvents();
+            throw;
+        }
+        finally
+        {
+            // 关键：先结束延迟范围，再分发事件。否则处理器内部触发的 SaveChanges 会把新事件
+            // 塞回延迟队列，而队列此刻已被取走 —— 那些事件会被静默丢弃。
+            deferral.Dispose();
+        }
 
-            // 事务已提交，此时才分发领域事件（处理器里再写数据会立即分发，不会滞留）
-            await _dbContext.FlushDeferredDomainEventsAsync(cancellationToken).ConfigureAwait(false);
-
-            return result;
-        }).ConfigureAwait(false);
+        // 事务已提交且已离开执行策略：处理器即使抛瞬时异常，也不会导致已提交的事务被整个重放。
+        await _dbContext.FlushDeferredDomainEventsAsync(cancellationToken).ConfigureAwait(false);
+        return result;
     }
 }

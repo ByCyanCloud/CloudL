@@ -29,9 +29,9 @@
 | 领域建模 | `Entity<TKey>` / `AuditableEntity<TKey>` / `ValueObject` / `BaseEntity` / `IAuditable` / `IAggregateRoot` / `IDomainEvent` |
 | 持久化 | `IRepository<TEntity, TKey>` / `IUnitOfWork` / `PagedResult<T>` / 4 个实体配置基类 / `FrameworkDbContext`（仅继承） |
 | 应用层 | `CloudL.Application.Contracts.*`（分页 DTO、服务接口）/ Mapster 全局约定 |
-| Web 层 | `BaseApiController` / `ApiResponse` / `ApiResponse<T>` / `ValidationFilter`（在 `Program.cs` 注册） |
-| 配置 | `JwtOptions` / `CorsOptions` / `PasswordHasherOptions` / `RateLimitOptions` / `LoginProtectionOptions` / `SensitiveDataLoggingOptions` / `HttpClients` |
-| 装配入口 | `AddCloudLAspNetCore()` / `AddCloudLEntityFrameworkCore<TContext>()` / `UseCloudL*()` 系列 / `UseCloudLPostgreSql()` 或 `UseCloudLSqlServer()` |
+| Web 层 | `BaseApiController` / `ApiResponse` / `ApiResponse<T>` / `ValidationFilter` / `IExceptionMapper`（用于扩展异常映射） |
+| 配置 | `TimeOptions` / `JwtOptions` / `CorsOptions` / `PasswordHasherOptions` / `RateLimitOptions` / `LoginProtectionOptions` / `SensitiveDataLoggingOptions` / `HttpClients` |
+| 装配入口 | `AddCloudLAspNetCore()`（全量）或 `AddCloudLControllers()` 等按需入口 / `AddCloudLEntityFrameworkCore<TContext>()` / `UseCloudL*()` 系列 / `UseCloudLPostgreSql()` 或 `UseCloudLSqlServer()` |
 
 **以下属于实现，请通过上表的接口替换，而不是直接依赖**：
 `EfCoreRepository<,>`、`EfCoreUnitOfWork`、`Pbkdf2PasswordHasher`、`JwtTokenService`、`InMemoryRefreshTokenStore`、
@@ -40,7 +40,7 @@
 
 ---
 
-## 3. 13 个接口的替换语义
+## 3. 15 个接口的替换语义
 
 | 接口 | 默认实现 | 替换方式 | 替换时的坑 |
 |---|---|---|---|
@@ -52,6 +52,8 @@
 | `ICurrentUser` | `CurrentUser`（读 JWT Claims） | 一般不需要替换 | 字段名（`UserId`/`UserCode`/`OrganizationCode`）由 JWT 声明约定决定 |
 | `IJwtTokenService` | `JwtTokenService` | 一般不需要替换 | 目前只支持**对称密钥**（HS256），无 `kid`/轮换 |
 | `IHttpClientService` | `HttpClientService` | 一般不需要替换 | 具名客户端定义在配置段 `HttpClients` 下 |
+| `IExceptionMapper` | `DefaultExceptionMapper` | 注册自定义单例实现（在默认注册之后调用或使用 DI 后注册者生效） | 返回的 `ExceptionMapping.Message` 会直接透传给调用方：自定义映射必须自行避免泄露内部异常信息；可回退 `DefaultExceptionMapper.Instance` |
+| `ICloudLClock` | `CloudLClock`（`TimeOptions` + `TimeProvider`） | 注册自定义实现（后注册者生效） | 持久化审计/墙上钟以及 JWT 协议时间都走 DI 时钟；实体构造时的 `CreatedAt` 占位值会在插入时被持久化时钟覆盖 |
 | `IDomainEventDispatcher` | `DomainEventDispatcher` | 注册自定义分发器（如接入 Outbox/消息总线） | 分发时机由 `FrameworkDbContext` 决定（`SaveChanges` 提交后；事务内则事务提交后） |
 | `IDomainEventHandler<TEvent>` | 你的处理器 | `services.AddDomainEventHandler<TEvent, THandler>()` | 处理器抛异常会导致调用方收到失败响应；事务内事件在提交后才分发 |
 | `IDomainEvent` | 你的事件 | 直接实现 | 建议用 `record`；包含 `OccurredAt` |
@@ -75,7 +77,7 @@
 | `HttpClients:<名称>:{BaseUrl,TimeoutSeconds,ForwardAuthorization}` | | 具名 HTTP 客户端 |
 | `RateLimits:Auth:{PermitLimit,WindowSeconds,QueueLimit}` | | 10 / 60 / 0（认证接口按 IP 限流） |
 | `LoginProtection:{MaxFailures,FailureWindowSeconds,LockoutSeconds,MaxTrackedAccounts,CleanupIntervalSeconds}` | | 5 / 300 / 60 / 200000 / 30（账号维度锁定） |
-| `Logging:RevealSensitiveDataInLogs` | | **默认 `true` = 日志明文显示敏感信息**（`[Auth]` 头、`[Body]` 请求体、请求日志 query 均按原文记录）；设为 `false` 恢复脱敏（`Bearer ***XXXXXX`、敏感键 `***`）。不改配置就是明文 —— 生产环境请显式设为 `false` |
+| `Logging:RevealSensitiveDataInLogs` | | **默认 `true` = 日志明文显示敏感信息**（`[Auth]` 头、`[Body]` 请求体、请求日志摘要及错误日志 `[Request]` 行里的 query 均按原文记录）；设为 `false` 恢复脱敏（`Bearer ***XXXXXX`、敏感键与 query 敏感参数 `***`）。不改配置就是明文 —— 生产环境请显式设为 `false` |
 
 **改了会怎样**：`ValidateOnStart` 会在**启动阶段**以明确路径报错 —— 响亮失败，但仍然是破坏性变更，只在 major 做。
 
@@ -87,15 +89,15 @@
 |---|---|
 | JSON 命名 | 属性名 `snake_case`；**字典键原样保留**（`{"USD":"美元"}` 不会被改成 `usd`）；忽略 `null`；中文不转义 |
 | Query 命名 | 只支持 **camelCase**（如 `pageIndex`；MVC 大小写不敏感，PascalCase 亦可）；**Swagger 文档同步显示 camelCase**；请求体/响应体 JSON 仍为 snake_case |
-| **时间** | 业务与审计时间**一律不带时区**：库里是墙上钟时间（`timestamp without time zone` / `datetime2`），API 输出**不带 `Z`**；口径由 `Time:Clock` 决定（`Utc` / 固定偏移如 `+08:00` / `Local`），统一走 `CloudLTime` |
-| **协议时间** | JWT 的 `exp` / `nbf` 等按 RFC 7519 是 epoch 秒（UTC），**必须用 UTC，不要改成 `CloudLTime`** —— 否则配 `Clock=Local` 后令牌会整体偏移 |
+| **时间** | 业务与审计时间**一律不带时区**：库里是墙上钟时间（`timestamp without time zone` / `datetime2`），API 输出**不带 `Z`**；口径由 `Time:Clock` 决定（`Utc` / 固定偏移如 `+08:00` / `Local`），通过注入的 `ICloudLClock` 生效（同一进程不同容器互不影响）；非法口径在 `AddCloudLTime` 注册期即失败；旧静态 `CloudLTime` 仅兼容回退 |
+| **协议时间** | JWT 的 `iat` / `nbf` / `exp` 按 RFC 7519 是 epoch 秒（UTC），**必须用 UTC，不要改成业务墙上钟 `ICloudLClock`** —— 否则配 `Clock=Local` 后令牌会整体偏移；JWT 服务使用注入的 UTC `TimeProvider` |
 | 统一响应 | `{ success, status_code, message, data \| errors, error_id, error_detail(仅开发环境且 5xx) }` |
 | 业务码 | 2000 成功、4000/4001 参数与业务校验、4010/4011 认证、4030 权限、4040 不存在、4090 冲突、4290 限流、4291 账号锁定、5000 服务端、5020/5040 下游 |
-| 异常→状态码 | 见 README「异常与状态码映射」；**只有框架定义的业务异常才透传消息**，其它一律 500 + 通用消息 |
+| 异常→状态码 | 默认映射见 README「异常与状态码映射」与 `DefaultExceptionMapper`；**只有框架定义的业务异常才透传消息**，其它一律 500 + 通用消息；可通过 `IExceptionMapper` 扩展自定义异常映射 |
 | 分页 | 参数 `pageIndex` / `pageSize` / `sortBy` / `sortDirection`；`pageSize` 上限 100；排序自动追加主键次级键（保证翻页稳定） |
 | 限流 | 429 + `Retry-After`；IP 维度（IPv6 按 `/64` 聚合）+ 账号维度（锁定返回 429/4291） |
-| 领域事件 | `SaveChanges` **提交后**分发；事务内则**事务提交后**统一分发，回滚不分发 |
-| **日志** | 块状日志的**空行由输出模板的 `{NewLine}` 产生**（放在模板最前），**消息内不夹换行** —— 否则换行会落在 Serilog 的 `[级别]` 前缀之后，前缀会独占一行；请求日志摘要中的 query 与块状日志的 `[Auth]`/`[Body]` **默认明文**（`Logging:RevealSensitiveDataInLogs` 默认 `true`，可显式设为 `false` 走脱敏），开关开启时启动阶段输出一条且仅一条 `⚠️` 警告；请求体在 multipart/超大/分块时**不缓冲** |
+| 领域事件 | `SaveChanges` **提交后**分发；事务内则**事务提交后**统一分发，回滚不分发；EF 执行策略只重试数据库事务，**不重放提交后的处理器**；EF 保存失败时保留实体事件供重试收集 |
+| **日志** | 块状日志的**空行由输出模板的 `{NewLine}` 产生**（放在模板最前），**消息内不夹换行** —— 否则换行会落在 Serilog 的 `[级别]` 前缀之后，前缀会独占一行；请求日志摘要中的 query、验证失败/异常/认证失败日志 `[Request]` 行中的 query，以及 `[Auth]`/`[Body]` **统一**受 `Logging:RevealSensitiveDataInLogs` 控制（默认 `true` 明文，`false` 脱敏），开关开启时启动阶段输出一条且仅一条 `⚠️` 警告；请求体在 multipart/超大/分块时**不缓冲** |
 | 健康检查 | `/health` **匿名可访问**（有自动化守卫） |
 
 ---
@@ -134,7 +136,7 @@
 
 - 🔒 数据库约定与配置键 → 只在 major 动，且必须写迁移说明；
 - ⛔ 公开类型/成员/接口 → 由 ApiCompat 拦，破了就要在抑制文件里登记**理由**；
-- 行为契约 → 先改框架测试（202 个用例：198 通过 + 4 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
+- 行为契约 → 先改框架测试（229 个用例：225 通过 + 4 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
 - 模板生成的文件 → 改动要能被第 4 步的比对脚本发现（保持文件路径稳定，别随意重命名）；
 - 框架与模板**共同引用**的第三方包（如 `Serilog.AspNetCore`）→ 两边必须同步升级。
 
@@ -174,12 +176,16 @@
 **继承关系**：`IEfCoreRepository<,>` **继承** `IRepository<,>`，因此业务接口继承它会**同时**获得两套能力：
 
 ```csharp
-// 只需要中立能力（推荐：将来换 ORM 无痛）
+// 只需要中立能力（推荐：不依赖 ORM 专属查询；换 ORM 仍须核对写语义）
 public interface IUserRepository : IRepository<User, Guid> { }
 
 // 需要 IQueryable 逃生口（EF 项目）
 public interface IUserRepository : IEfCoreRepository<User, Guid> { }
 ```
+
+**边界提醒**：`IRepository` 统一的是能力名，不保证两种实现的所有写语义一致。尤其是写操作的执行时机、
+是否依赖变更跟踪、`SaveChangesAsync` 是否有待提交内容，以及删除/查询的细节（见下一节）。迁移 ORM 时
+不能只换包，必须按差异表核对事务与并发写法；“同一个接口”不等于“同一个运行时行为”。
 
 **升级提示（重要）**：`GetQueryable()` 与 `ToListAsync(IQueryable<>)` 已从 `IRepository` **移到** `IEfCoreRepository`。
 若你的仓储接口继承了 `IRepository` **且**应用层调用过这两个方法，升级后会**编译报错**（不会静默失效）——
@@ -222,7 +228,9 @@ services.AddCloudLSqlSugar(options =>
 - `Entity<TKey>.AssignId` **仅供持久化实现或测试**在键未生成时补齐，**业务代码不要调用**。
 - 一个项目**只允许一套 ORM**：同时注册 EF 与 SqlSugar 会在**启动时失败**。
 - ✅ **领域事件已支持**：仓储在写操作成功后把实体事件交给工作单元 → 事务内延迟、**提交后分发**、**回滚丢弃**（不会出现幽灵事件）；实体上的事件立即清空，避免重复分发。
-- ⚠️ **乐观锁需显式传期望令牌**：`UpdateAsync(entity, expectedRowVersion)`；因 SqlSugar 无变更跟踪、拿不到原始令牌，无参重载只推进令牌、**不做冲突检测**。
+- ✅ **乐观锁默认启用**：`UpdateAsync(entity)` 以实体当前携带的 `RowVersion` 作为期望令牌做条件更新，受影响行数为 0 时抛 `ConcurrencyConflictException`；
+  `UpdateAsync(entity, expectedRowVersion)` 用于期望令牌来自请求参数、快照等独立来源的场景。若传入实体的令牌不是数据库中的原始值，
+  会得到并发冲突而不是静默覆盖。
 - 📌 **规律**：EF 靠配置声明的元数据（忽略成员如 `DomainEvents`、主键 `Id`），SqlSugar 侧都在 `SqlSugarModule` 的 `EntityService` 里**显式声明过一次** —— 框架基类新增非持久化成员时，**两边都要处理**。
 - 迁移方式（方案 C）：开发期可用 `EnableInitTables`（需同时设置 `InitTablesEntityTypes`，留空会**启动即失败**）；生产用**版本化 SQL 脚本 + 迁移记录表**，执行器是 `SqlSugarMigrationRunner`（**已实现但未注册进 DI**，请自行 `new SqlSugarMigrationRunner(client)` 并调用 `MigrateAsync(脚本目录)`）。
 
@@ -289,4 +297,3 @@ services.AddCloudLEntityFrameworkCore<AppDbContext>(options =>
 **只在配置了环境变量 `CLOUDL_DM_CONNECTION` 时才会被验证**；未配置时它们在测试汇总里显示为 **Skipped**（不是静默通过），
 因此 **CI 上没有达梦实例 —— CI 的绿不代表达梦专有路径被验证过**。离线（SQLite）只能覆盖与 provider 无关的
 列约定（主键 / 可空性 / `[NotPersisted]` 忽略 / `Length` 归零后建表 SQL 不出现 `)(`）。
-

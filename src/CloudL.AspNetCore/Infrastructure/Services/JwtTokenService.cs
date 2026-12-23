@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using CloudL.Application.Contracts.IServices;
 using CloudL.AspNetCore.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
@@ -18,12 +19,22 @@ public class JwtTokenService : IJwtTokenService
     private readonly JwtOptions _options;
     private readonly SigningCredentials _signingCredentials;
     private readonly JwtSecurityTokenHandler _tokenHandler = new();
+    private readonly TimeProvider _timeProvider;
 
     public JwtTokenService(IOptions<JwtOptions> options)
+        : this(options, TimeProvider.System)
+    {
+    }
+
+    /// <summary>DI 激活使用的构造：协议时间（iat/exp）使用注入的 UTC 时钟，而非业务墙上钟。</summary>
+    [ActivatorUtilitiesConstructor]
+    public JwtTokenService(IOptions<JwtOptions> options, TimeProvider timeProvider)
     {
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(timeProvider);
 
         _options = options.Value;
+        _timeProvider = timeProvider;
         _signingCredentials = new SigningCredentials(
             new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.SecretKey)),
             SecurityAlgorithms.HmacSha256Signature);
@@ -43,6 +54,7 @@ public class JwtTokenService : IJwtTokenService
         IEnumerable<string>? roles = null,
         string? organizationCode = null)
     {
+        var now = _timeProvider.GetUtcNow();
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, userId.ToString()),
@@ -51,7 +63,7 @@ public class JwtTokenService : IJwtTokenService
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
             new(
                 JwtRegisteredClaimNames.Iat,
-                DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture),
+                now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture),
                 ClaimValueTypes.Integer64)
         };
 
@@ -68,7 +80,11 @@ public class JwtTokenService : IJwtTokenService
         var descriptor = new SecurityTokenDescriptor
         {
             Subject = new ClaimsIdentity(claims),
-            Expires = DateTime.UtcNow.AddHours(_options.ExpirationHours),
+            // NotBefore / IssuedAt 也必须取自同一个注入时钟；否则 JwtSecurityTokenHandler 会用系统当前时间填 nbf，
+            // 在假时钟/时钟回拨场景下出现 nbf 晚于 exp 的非法令牌。
+            NotBefore = now.UtcDateTime,
+            IssuedAt = now.UtcDateTime,
+            Expires = now.UtcDateTime.AddHours(_options.ExpirationHours),
             Issuer = _options.Issuer,
             Audience = _options.Audience,
             SigningCredentials = _signingCredentials

@@ -21,9 +21,11 @@ namespace CloudL.SqlSugar;
     /// 请把一组需要同生共死的写操作放进事务里，而不要依赖"不调用 SaveChanges 就不会写"。</para>
     /// <para><strong>领域事件</strong>：写操作<strong>成功之后</strong>才收集；处于事务内时先攒起来、
     /// <strong>提交后</strong>才分发；回滚则<strong>丢弃</strong>（不会出现"通知发出去了、数据却没落库"的幽灵事件）。</para>
-    /// <para><strong>乐观锁</strong>：支持带期望令牌的冲突检测 —— 用
-    /// <c>SqlSugarRepository.UpdateAsync(entity, expectedRowVersion)</c>（不带令牌的重载只推进令牌、不做检测）。
-    /// SqlSugar 没有变更跟踪、拿不到"原始令牌"，因此期望令牌需由调用方显式传入。</para>
+    /// <para>提交成功后会先结束事务深度再分发事件：处理器里的新写入属于新事务，
+    /// 其事件会立即分发，不会滞留在已经取走的延迟队列里。</para>
+    /// <para><strong>乐观锁</strong>：仓储的 <c>UpdateAsync(entity)</c> 用实体当前的 RowVersion 做冲突检测，
+    /// 也可用 <c>UpdateAsync(entity, expectedRowVersion)</c> 显式传入独立来源的期望令牌；
+    /// 两者都在受影响行数为 0 时抛并发冲突。</para>
     /// </remarks>
 public class SqlSugarUnitOfWork : IUnitOfWork
 {
@@ -113,22 +115,16 @@ public class SqlSugarUnitOfWork : IUnitOfWork
         // 深度只在 finally 里递减一次：提交本身也可能抛（连接断开/死锁/超时），
         // 若在成功路径与 catch 里各减一次，深度会变负、outermost 永远为 false，
         // 于是 BeginTran 再也不执行 —— 写操作会静默脱离事务（2026-09-29 修复）。
+        TResult result;
+
         try
         {
-            var result = await body().ConfigureAwait(false);
+            result = await body().ConfigureAwait(false);
 
             if (!outermost)
                 return result;
 
             await _client.Ado.CommitTranAsync().ConfigureAwait(false);
-
-            // 提交成功之后才分发：回滚掉的工作不会产生任何事件
-            var events = _pendingDomainEvents.ToArray();
-            _pendingDomainEvents.Clear();
-
-            await DispatchAsync(events, cancellationToken).ConfigureAwait(false);
-
-            return result;
         }
         catch
         {
@@ -154,6 +150,15 @@ public class SqlSugarUnitOfWork : IUnitOfWork
         {
             _transactionDepth--;
         }
+
+        // 只有最外层提交成功后才会走到这里，且深度已恢复为 0。
+        // 先结束事务状态再分发：处理器里的写操作若产生新事件，应作为新事务立即分发，
+        // 不能因为深度仍为 1 而被塞回已经取走的延迟队列、静默丢失。
+        var events = _pendingDomainEvents.ToArray();
+        _pendingDomainEvents.Clear();
+
+        await DispatchAsync(events, cancellationToken).ConfigureAwait(false);
+        return result;
     }
 
     private async Task DispatchAsync(IReadOnlyCollection<IDomainEvent> domainEvents, CancellationToken cancellationToken)

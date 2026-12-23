@@ -1,4 +1,6 @@
+using CloudL.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 
 namespace CloudL.EntityFrameworkCore.Extensions;
 
@@ -22,6 +24,16 @@ public static class PostgreSqlDbContextOptionsExtensions
         ArgumentNullException.ThrowIfNull(optionsBuilder);
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
-        return optionsBuilder.UseNpgsql(connectionString);
+        optionsBuilder.UseNpgsql(connectionString);
+
+        ((IDbContextOptionsBuilderInfrastructure)optionsBuilder).AddOrUpdateExtension(
+            new CloudLModelConventionsExtension("PostgreSql", conventions =>
+            {
+                // Npgsql 默认把 DateTime 映射成 timestamptz（带时区）；框架不存储时区。
+                conventions.Properties<DateTime>().HaveColumnType("timestamp without time zone");
+                conventions.Properties<DateTime?>().HaveColumnType("timestamp without time zone");
+            }));
+
+        return optionsBuilder;
     }
 }

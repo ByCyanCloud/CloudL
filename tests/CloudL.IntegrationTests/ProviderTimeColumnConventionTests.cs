@@ -72,6 +72,26 @@ public class ProviderTimeColumnConventionTests
         Assert.Equal("timestamp without time zone", ColumnType(context, nameof(TimeColumnItem.OptionalMoment)));
     }
 
+    [Fact]
+    public void ProviderExtension_ShouldApplyWithoutProviderNameBranch()
+    {
+        // 用 Sqlite（不命中任何按名字的旧分支）证明：提供程序包可以直接把约定挂进模型，
+        // 新数据库不需要修改 FrameworkDbContext。
+        var optionsBuilder = new DbContextOptionsBuilder<CustomConventionTimeColumnDbContext>();
+        optionsBuilder.UseSqlite("DataSource=:memory:");
+        ((IDbContextOptionsBuilderInfrastructure)optionsBuilder).AddOrUpdateExtension(
+            new CloudLModelConventionsExtension("TestOnly", conventions =>
+            {
+                conventions.Properties<DateTime>().HaveColumnType("CUSTOM_TIMESTAMP");
+                conventions.Properties<DateTime?>().HaveColumnType("CUSTOM_TIMESTAMP");
+            }));
+
+        using var context = new CustomConventionTimeColumnDbContext(optionsBuilder.Options);
+
+        Assert.Equal("CUSTOM_TIMESTAMP", ColumnType(context, nameof(TimeColumnItem.Moment)));
+        Assert.Equal("CUSTOM_TIMESTAMP", ColumnType(context, nameof(TimeColumnItem.OptionalMoment)));
+    }
+
     private static string? ColumnType(DbContext context, string propertyName)
     {
         var entityType = context.Model.FindEntityType(typeof(TimeColumnItem));
@@ -120,6 +140,17 @@ public sealed class DmTimeColumnDbContext : FrameworkDbContext
 public sealed class NpgsqlTimeColumnDbContext : FrameworkDbContext
 {
     public NpgsqlTimeColumnDbContext(DbContextOptions<NpgsqlTimeColumnDbContext> options)
+        : base(options)
+    {
+    }
+
+    public DbSet<TimeColumnItem> Items => Set<TimeColumnItem>();
+}
+
+/// <summary>不经过任何具体提供程序包，只靠 <see cref="CloudLModelConventionsExtension"/> 挂自定义约定的上下文。</summary>
+public sealed class CustomConventionTimeColumnDbContext : FrameworkDbContext
+{
+    public CustomConventionTimeColumnDbContext(DbContextOptions<CustomConventionTimeColumnDbContext> options)
         : base(options)
     {
     }

@@ -85,6 +85,8 @@ public class ValidationFilter : IAsyncActionFilter
         // errors 本身就是统一响应体的一部分，因此并入 [Response] 那一行，而不是独占一段。
         var authHeader = _sensitiveDataLogPolicy.FormatAuthorizationHeader(
             context.HttpContext.Request.Headers.Authorization.ToString());
+        var queryString = _sensitiveDataLogPolicy.FormatQueryString(
+            context.HttpContext.Request.QueryString.Value);
 
         // 注意：消息字符串内不得以换行开头/结尾 —— 块状日志的空行由 Serilog 输出模板最前面的 {NewLine} 产生。
         _logger.LogWarning(
@@ -95,7 +97,7 @@ public class ValidationFilter : IAsyncActionFilter
             FormatErrorsForLog(context.ModelState),
             context.HttpContext.Request.Method,
             context.HttpContext.Request.Path,
-            context.HttpContext.Request.QueryString,
+            queryString,
             authHeader,
             requestBody);
 

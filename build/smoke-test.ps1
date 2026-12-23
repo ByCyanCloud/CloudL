@@ -23,11 +23,19 @@ param(
     [string]$OutputDir
 )
 
+$ErrorActionPreference = 'Stop'
+
 # 用独立的包目录：框架重新打包但版本号未变时，全局缓存会让生成的项目链接到旧副本，
 # 造成"冒烟通过、实际测的是旧二进制"这类极难发现的假绿。
 $env:NUGET_PACKAGES = Join-Path $PSScriptRoot '../artifacts/smoke-packages'
 
-$ErrorActionPreference = 'Stop'
+# 本地迭代时包版本常常不变；只覆盖 local-feed 的 nupkg 不会让 NuGet 重新解包同名同版本的缓存，
+# 会让生成的项目实际链接到上一版二进制（表现为“新加的 API 找不到”）。每次先清掉 CloudL.* 缓存。
+if (Test-Path $env:NUGET_PACKAGES) {
+    Get-ChildItem -LiteralPath $env:NUGET_PACKAGES -Directory |
+        Where-Object { $_.Name -like 'cloudl.*' } |
+        Remove-Item -Recurse -Force
+}
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $templatePath = Join-Path $repoRoot 'packaging/CloudL.Templates/template'
@@ -156,7 +164,9 @@ try {
 
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
         try {
-            $response = Invoke-WebRequest "http://localhost:$webPort/health" -TimeoutSec 30
+            # 探针要求“不是 401/403”；数据库未启动时返回 503 也证明管道已到达健康检查，
+            # 不能把它当传输异常而整个循环重试。
+            $response = Invoke-WebRequest "http://localhost:$webPort/health" -TimeoutSec 30 -SkipHttpErrorCheck
             $healthStatus = [int]$response.StatusCode
             break
         }

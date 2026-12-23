@@ -178,6 +178,67 @@ public class SensitiveDataLoggingSwitchTests
             entry => entry.Message.Contains(BannerMarker, StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// 脱敏不能只覆盖请求日志摘要：验证失败、异常与 JWT 认证失败的日志同样可能把
+    /// <c>?access_token=...</c> 原样写进去。
+    /// </summary>
+    [Fact]
+    public async Task RevealFalse_ShouldRedactSensitiveQueryStringOnAllErrorLogPaths()
+    {
+        var capture = new CapturingLoggerProvider();
+        await using var host = await CloudLTestHost.StartAsync(
+            new Dictionary<string, string?> { [ConfigKey] = "false" },
+            capture);
+
+        const string validationSecret = "validation-query-secret";
+        const string exceptionSecret = "exception-query-secret";
+        const string authSecret = "auth-query-secret";
+
+        var validationResponse = await host.Client.GetAsync(
+            $"/api/validated-query?pageIndex=0&pageSize=0&access_token={validationSecret}");
+        var exceptionResponse = await host.Client.GetAsync(
+            $"/api/diagnostic/missing?access_token={exceptionSecret}");
+        var authResponse = await host.Client.GetAsync(
+            $"/api/protected-diagnostic?access_token={authSecret}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, validationResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, exceptionResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, authResponse.StatusCode);
+
+        var validationLog = Assert.Single(CaptureValidationFailures(capture)).Message;
+        var exceptionLog = Assert.Single(CaptureBusinessExceptions(capture)).Message;
+        var authLog = Assert.Single(
+            capture.Entries,
+            entry => entry.Message.Contains("认证/授权失败", StringComparison.Ordinal)).Message;
+
+        Assert.Contains("access_token=***", validationLog, StringComparison.Ordinal);
+        Assert.Contains("access_token=***", exceptionLog, StringComparison.Ordinal);
+        Assert.Contains("access_token=***", authLog, StringComparison.Ordinal);
+
+        Assert.DoesNotContain(validationSecret, validationLog, StringComparison.Ordinal);
+        Assert.DoesNotContain(exceptionSecret, exceptionLog, StringComparison.Ordinal);
+        Assert.DoesNotContain(authSecret, authLog, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RevealTrue_ShouldKeepRawQueryStringOnErrorLogPath()
+    {
+        var capture = new CapturingLoggerProvider();
+        await using var host = await CloudLTestHost.StartAsync(
+            new Dictionary<string, string?> { [ConfigKey] = "true" },
+            capture);
+
+        const string secret = "visible-query-secret";
+
+        var response = await host.Client.GetAsync($"/api/diagnostic/missing?access_token={secret}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+
+        var log = Assert.Single(CaptureBusinessExceptions(capture)).Message;
+
+        Assert.Contains($"access_token={secret}", log, StringComparison.Ordinal);
+    }
+
     /// <summary>发一次"带令牌头 + 带敏感键请求体"的验证失败请求，返回其块状日志。</summary>
     private static async Task<string> SendSensitiveRequestAsync(CloudLTestHost host, CapturingLoggerProvider capture)
     {

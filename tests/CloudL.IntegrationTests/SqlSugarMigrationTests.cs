@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using CloudL.Domain.Shared.Time;
 using CloudL.SqlSugar;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
@@ -102,5 +103,26 @@ public class SqlSugarMigrationTests : IDisposable
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'broken_table'");
 
         Assert.Empty(tables);
+    }
+
+    [Fact]
+    public async Task MigrateAsync_WithInjectedClock_ShouldRecordAppliedAtFromClock()
+    {
+        WriteScript("0001_clock", "CREATE TABLE migrate_clock (Id TEXT NOT NULL PRIMARY KEY);");
+
+        var clock = new CloudLClock(
+            new TimeOptions { Clock = "+08:00" },
+            new ClockInjectionTests.FixedUtcTimeProvider(
+                new DateTimeOffset(2030, 6, 15, 12, 0, 0, TimeSpan.Zero)));
+        var runner = new SqlSugarMigrationRunner(_client, clock);
+
+        await runner.MigrateAsync(_directory);
+
+        var row = await _client.Queryable<SchemaHistoryRow>()
+            .Where(item => item.Version == "0001_clock")
+            .SingleAsync();
+
+        Assert.Equal(new DateTime(2030, 6, 15, 20, 0, 0), row.AppliedAt);
+        Assert.Equal(DateTimeKind.Unspecified, row.AppliedAt.Kind);
     }
 }
