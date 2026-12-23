@@ -14,7 +14,11 @@ namespace CloudL.EntityFrameworkCore;
 public static class EntityFrameworkCoreModule
 {
     /// <summary>
-    /// 注册 DbContext（审计 / 乐观锁 / 领域事件）、通用仓储与工作单元。
+    /// 注册 DbContext（审计 / 乐观锁 / 领域事件）、通用仓储与工作单元。可为多个不同的
+    /// <typeparamref name="TContext"/> 分别调用：首次调用成为“主 Context”，同时注册默认的
+    /// <c>IRepository&lt;,&gt;</c> / <c>IUnitOfWork</c> / <c>FrameworkDbContext</c> 别名；后续 Context
+    /// 通过 <see cref="IContextRepository{TContext,TEntity,TKey}"/> / <see cref="IContextUnitOfWork{TContext}"/>
+    /// 访问，不影响主 Context 的默认仓储。
     /// </summary>
     /// <remarks>
     /// <para>数据库提供程序由调用方显式指定，因此核心包<strong>不依赖任何具体数据库</strong>，
@@ -40,27 +44,32 @@ public static class EntityFrameworkCoreModule
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configureDatabase);
 
-        // 启动即失败：同一应用不允许同时启用两套持久化（详见 CONTRACT.md）。
-        // 同时给出可区分的报错：重复注册 EF（或注册多个 CloudL DbContext）不是“启用了 SqlSugar”，
-        // 不要把这种情况误报成 ORM 混用。
+        // 同一个项目仍只允许一套 ORM（详见 CONTRACT.md）；同一套 EF 内可注册多个不同的 Context。
         var existingProvider = services
             .FirstOrDefault(descriptor => descriptor.ServiceType == typeof(PersistenceProvider))
             ?.ImplementationInstance as PersistenceProvider;
 
-        if (existingProvider is not null)
+        if (existingProvider is not null
+            && existingProvider.Kind != PersistenceProviderKind.EntityFrameworkCore)
         {
-            if (existingProvider.Kind != PersistenceProviderKind.EntityFrameworkCore)
-            {
-                throw new InvalidOperationException(
-                    "本应用已启用另一套持久化实现（SqlSugar）。同一个项目只允许一套 ORM，请二选一。");
-            }
-
             throw new InvalidOperationException(
-                "本应用已启用 CloudL.EntityFrameworkCore；当前只支持一个 CloudL DbContext，" +
-                "请勿重复调用 AddCloudLEntityFrameworkCore。");
+                "本应用已启用另一套持久化实现（SqlSugar）。同一个项目只允许一套 ORM，请二选一。");
         }
 
-        services.AddSingleton(new PersistenceProvider(PersistenceProviderKind.EntityFrameworkCore));
+        if (services.Any(descriptor =>
+                descriptor.ServiceType == typeof(CloudLEfCoreContextRegistration<TContext>)))
+        {
+            throw new InvalidOperationException(
+                $"CloudL DbContext '{typeof(TContext).Name}' 已注册，请勿重复调用 " +
+                $"AddCloudLEntityFrameworkCore<{typeof(TContext).Name}>。");
+        }
+
+        var isPrimaryContext = existingProvider is null;
+
+        if (isPrimaryContext)
+            services.AddSingleton(new PersistenceProvider(PersistenceProviderKind.EntityFrameworkCore));
+
+        services.AddSingleton(new CloudLEfCoreContextRegistration<TContext>());
         services.TryAddSingleton<ICloudLClock>(CloudLClock.Default);
 
         services.AddDbContext<TContext>((serviceProvider, options) =>
@@ -69,14 +78,27 @@ public static class EntityFrameworkCoreModule
             options.UseCloudLClock(serviceProvider.GetRequiredService<ICloudLClock>());
         });
 
-        // 让基类可被注入：仓储与工作单元只依赖 FrameworkDbContext，而不耦合具体业务 Context
-        services.AddScoped<FrameworkDbContext>(serviceProvider =>
-            serviceProvider.GetRequiredService<TContext>());
+        // 所有 Context（含主 Context）都可以用绑定到自身的仓储/工作单元访问。
+        services.TryAddScoped(typeof(IContextRepository<,,>), typeof(EfCoreContextRepository<,,>));
+        services.TryAddScoped(typeof(IContextUnitOfWork<>), typeof(EfCoreContextUnitOfWork<>));
 
-        services.AddScoped<IUnitOfWork, EfCoreUnitOfWork>();
-        services.AddScoped(typeof(IRepository<,>), typeof(EfCoreRepository<,>));
-        services.AddScoped(typeof(IEfCoreRepository<,>), typeof(EfCoreRepository<,>));
+        if (isPrimaryContext)
+        {
+            // 兼容单 Context 用法：首个注册的 Context 同时作为非泛型 FrameworkDbContext 别名，
+            // 承接 IRepository<,> / IEfCoreRepository<,> / IUnitOfWork；不要让后续 Context 覆盖它。
+            services.AddScoped<FrameworkDbContext>(serviceProvider =>
+                serviceProvider.GetRequiredService<TContext>());
+            services.AddScoped<IUnitOfWork, EfCoreUnitOfWork>();
+            services.AddScoped(typeof(IRepository<,>), typeof(EfCoreRepository<,>));
+            services.AddScoped(typeof(IEfCoreRepository<,>), typeof(EfCoreRepository<,>));
+        }
 
         return services;
     }
+}
+
+/// <summary>内部标记：某具体业务 DbContext 已作为 CloudL Context 注册，用于阻止重复注册。</summary>
+internal sealed class CloudLEfCoreContextRegistration<TContext>
+    where TContext : FrameworkDbContext
+{
 }

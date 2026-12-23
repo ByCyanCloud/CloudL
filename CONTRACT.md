@@ -40,12 +40,14 @@
 
 ---
 
-## 3. 16 个接口的替换语义
+## 3. 18 个接口的替换语义
 
 | 接口 | 默认实现 | 替换方式 | 替换时的坑 |
 |---|---|---|---|
 | `IRepository<TEntity,TKey>` | `EfCoreRepository<,>` | 在 `AddCloudLEntityFrameworkCore` **之后**再注册一次（后注册者生效） | 需要自己实现全部成员；注意审计/并发令牌由 `FrameworkDbContext` 负责，不要重复实现 |
 | `IUnitOfWork` | `EfCoreUnitOfWork` | 同上 | 必须保持 `ExecuteInTransactionAsync` 的语义：提交后才分发领域事件 |
+| `IContextRepository<TContext,TEntity,TKey>` | `EfCoreContextRepository<,,>` | 由 `AddCloudLEntityFrameworkCore<TContext>` 自动注册开放泛型；需要替换时按 Context 注册 | 只作用于指定 DbContext；多 Context 时默认 `IRepository<,>` 只绑定首个（主）Context，不指向后续 Context |
+| `IContextUnitOfWork<TContext>` | `EfCoreContextUnitOfWork<>` | 同上 | 每个 Context 有独立事务边界；语义同 `IUnitOfWork`（提交后分发事件） |
 | `IPasswordHasher` | `Pbkdf2PasswordHasher` | 注册自定义实现 | **换算法必须有迁移路径**：旧哈希要能验证（参考 `NeedsRehash` 的透明升级机制），否则老用户无法登录 |
 | `IRefreshTokenStore` | `InMemoryRefreshTokenStore` | 注册分布式实现（如 Redis） | ⚠️ 默认实现是**单进程**的：多实例部署会让刷新令牌校验随机失败 |
 | `ILoginAttemptGuard` | `InMemoryLoginAttemptGuard` | 注册分布式实现 | ⚠️ 同上：多实例会成倍放大允许的失败次数 |
@@ -137,7 +139,7 @@
 
 - 🔒 数据库约定与配置键 → 只在 major 动，且必须写迁移说明；
 - ⛔ 公开类型/成员/接口 → 由 ApiCompat 拦，破了就要在抑制文件里登记**理由**；
-- 行为契约 → 先改框架测试（240 个用例：236 通过 + 4 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
+- 行为契约 → 先改框架测试（242 个用例：238 通过 + 4 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
 - 模板生成的文件 → 改动要能被第 4 步的比对脚本发现（保持文件路径稳定，别随意重命名）；
 - 框架与模板**共同引用**的第三方包（如 `Serilog.AspNetCore`）→ 两边必须同步升级。
 
@@ -187,6 +189,11 @@ public interface IUserRepository : IEfCoreRepository<User, Guid> { }
 **边界提醒**：`IRepository` 统一的是能力名，不保证两种实现的所有写语义一致。尤其是写操作的执行时机、
 是否依赖变更跟踪、`SaveChangesAsync` 是否有待提交内容，以及删除/查询的细节（见下一节）。迁移 ORM 时
 不能只换包，必须按差异表核对事务与并发写法；“同一个接口”不等于“同一个运行时行为”。
+
+**多 DbContext（仅 EF Core）**：同一应用可多次调用 `AddCloudLEntityFrameworkCore<TContext>`，但首个注册的
+Context 是**主 Context**（默认 `FrameworkDbContext` 别名、`IRepository<,>`、`IUnitOfWork` 都绑定它，保持旧项目行为）。
+后续 Context 用绑定其类型的 `IContextRepository<TContext,TEntity,TKey>` 与 `IContextUnitOfWork<TContext>` 访问，
+各自拥有独立事务边界；同一 `TContext` 重复注册仍抛异常。SqlSugar 包仍只支持单 Context。
 
 **升级提示（重要）**：`GetQueryable()` 与 `ToListAsync(IQueryable<>)` 已从 `IRepository` **移到** `IEfCoreRepository`。
 若你的仓储接口继承了 `IRepository` **且**应用层调用过这两个方法，升级后会**编译报错**（不会静默失效）——

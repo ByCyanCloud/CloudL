@@ -277,6 +277,10 @@ services.AddCloudLEntityFrameworkCore<AppDbContext>(options =>
   核心不再按 `ProviderName` 识别数据库，新增提供程序不需要修改 `FrameworkDbContext`；反过来，业务必须通过
   `UseCloudLPostgreSql` / `UseCloudLDm`（或自行注册 `CloudLModelConventionsExtension`）使用列约定，直接调用
   `UseNpgsql` / `UseDm` 不会再套用框架的“不带时区时间列”等约定。
+- **支持多个不同的 CloudL DbContext**：首次调用 `AddCloudLEntityFrameworkCore<TContext>` 的 Context 是主 Context，
+  继续承接默认的 `IRepository<,>` / `IUnitOfWork`；后续不同 Context 用
+  `IContextRepository<TContext, TEntity, TKey>` / `IContextUnitOfWork<TContext>` 访问，有独立事务边界。
+  同一 `TContext` 重复注册仍会抛异常。
 
 ## 模板包（dotnet new）
 

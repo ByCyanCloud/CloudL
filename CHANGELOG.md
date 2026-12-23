@@ -59,6 +59,10 @@
 - **新增容器级对象映射入口**：`AddCloudLApplication(mappingAssemblies)` 为本容器创建独立 Mapster 配置并注册
   `ICloudLMapper`（不读写 `TypeAdapterConfig.GlobalSettings`）；模板 `Program.cs` 与 `UserService` 已改用该入口。
   `AddCloudLCore` 与 `.Adapt<T>()` 保留为兼容旧项目的全局路径。
+- **支持多个不同的 EF CloudL DbContext**：首次 `AddCloudLEntityFrameworkCore<TContext>` 仍是主 Context，
+  继续承接默认 `IRepository<,>` / `IUnitOfWork`；后续 Context 新增
+  `IContextRepository<TContext,TEntity,TKey>` / `IContextUnitOfWork<TContext>` 访问，事务与事件边界按 Context 隔离。
+  同一 `TContext` 重复注册仍抛清晰异常；SqlSugar 仍只支持单 Context。
 
 ### 修复
 
@@ -107,6 +111,8 @@
   `AddCloudLApplication`（均自动由 DI 解析，无需手工注册）；不运行脚本不影响 NuGet 包的现有 API。
 - `AddCloudLCore` + `.Adapt<T>()` 的行为不变，仍使用进程级 Mapster 全局配置；只有改用 `AddCloudLApplication`
   并注入 `ICloudLMapper` 的新写法才获得容器隔离。多宿主/并行测试请迁移到新入口。
+- 多 Context 是增量能力：只注册一个 Context 的项目行为不变；若曾把“第二次 AddCloudLEntityFrameworkCore 必失败”作为守卫，
+  现在只对**同一 TContext 重复**或 **EF/SqlSugar 混用**失败。后续 Context 不会覆盖主 Context 的默认仓储/工作单元。
 - 仓储 `GetPagedAsync` 的非法分页参数现在由框架先抛 `ArgumentOutOfRangeException`；模板服务层原本就会 clamp，
   正常请求不受影响，直接以编程方式调用仓储的代码需遵守 `pageIndex >= 1`、`1 <= pageSize <= 100`。
 

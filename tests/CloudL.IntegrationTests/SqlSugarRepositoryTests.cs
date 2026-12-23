@@ -159,7 +159,7 @@ public class SqlSugarRepositoryTests
     }
 
     [Fact]
-    public void AddCloudLEntityFrameworkCore_WhenCalledTwice_ShouldReportDuplicateContextNotMixWithSqlSugar()
+    public void AddCloudLEntityFrameworkCore_WhenSameContextCalledTwice_ShouldReportDuplicateContext()
     {
         var services = new ServiceCollection();
         services.AddCloudLEntityFrameworkCore<WallClockGuardDbContext>(options =>
@@ -169,7 +169,8 @@ public class SqlSugarRepositoryTests
             services.AddCloudLEntityFrameworkCore<WallClockGuardDbContext>(options =>
                 options.UseSqlite("DataSource=:memory:")));
 
-        Assert.Contains("只支持一个 CloudL DbContext", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("WallClockGuardDbContext", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("已注册", exception.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("SqlSugar", exception.Message, StringComparison.Ordinal);
     }
 }
