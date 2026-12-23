@@ -160,6 +160,11 @@ public sealed class CloudLClock : ICloudLClock
     private readonly TimeOptions _options;
     private readonly TimeProvider _timeProvider;
 
+    /// <summary>
+    /// 框架内部用于“没有注入时钟”时的不可变回退（Utc + 系统时间）；不读取或写入任何可变静态配置。
+    /// </summary>
+    public static CloudLClock Default { get; } = new(new TimeOptions(), TimeProvider.System);
+
     /// <summary>使用指定的时间口径与时间源创建时钟；时间源缺省为系统时钟。</summary>
     public CloudLClock(TimeOptions options, TimeProvider? timeProvider = null)
     {
@@ -183,10 +188,11 @@ public sealed class CloudLClock : ICloudLClock
 }
 
 /// <summary>
-/// 兼容旧代码的静态时间门面。<strong>框架的 Web/持久化路径已不再自动配置或使用它</strong>：
-/// 请优先注入 <see cref="ICloudLClock"/>。手工调用 <see cref="Configure"/> 仍会影响直接调用
-/// <see cref="Now"/> 以及没有注入时钟时的持久化兼容回退。
+/// 已过时的静态时间门面，仅为旧代码源码兼容保留。<strong>框架内部（Web、持久化、迁移）已完全不再读取或配置它</strong>：
+/// 请注入 <see cref="ICloudLClock"/>，或使用不可变的 <see cref="CloudLClock.Default"/>。
+/// 计划在后续主版本移除。
 /// </summary>
+[Obsolete("CloudLTime 静态门面已不由框架使用，仅为旧代码兼容保留；请注入 ICloudLClock 或使用 CloudLClock.Default。")]
 public static class CloudLTime
 {
     private static TimeOptions _current = new();

@@ -32,13 +32,13 @@ public class SqlSugarMigrationRunner
     }
 
     /// <summary>构造迁移执行器并使用指定的墙上钟。</summary>
-    /// <remarks>未显式传入时回退旧静态 <c>CloudLTime</c> 口径；Web 应用通常应传入 DI 中的 <see cref="ICloudLClock"/>。</remarks>
+    /// <remarks>未显式传入时回退不可变的 <see cref="CloudLClock.Default"/>（Utc）；Web 应用通常应传入 DI 中的 <see cref="ICloudLClock"/>。</remarks>
     public SqlSugarMigrationRunner(ISqlSugarClient client, ICloudLClock? clock)
     {
         ArgumentNullException.ThrowIfNull(client);
 
         _client = client;
-        _clock = clock ?? new CloudLClock(CloudLTime.Current);
+        _clock = clock ?? CloudLClock.Default;
     }
 
     /// <summary>

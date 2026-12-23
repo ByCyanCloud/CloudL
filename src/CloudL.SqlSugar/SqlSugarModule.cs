@@ -41,7 +41,7 @@ public static class SqlSugarModule
         var conventions = new SqlSugarColumnConventions(dbType);
 
         services.AddSingleton(new PersistenceProvider(PersistenceProviderKind.SqlSugar));
-        services.TryAddSingleton<ICloudLClock>(_ => new CloudLClock(CloudLTime.Current));
+        services.TryAddSingleton<ICloudLClock>(CloudLClock.Default);
 
         // SqlSugarScope 是线程安全实现，适合注册为单例；连接由 SqlSugar 自行管理
         services.AddSingleton<ISqlSugarClient>(serviceProvider => new SqlSugarScope(

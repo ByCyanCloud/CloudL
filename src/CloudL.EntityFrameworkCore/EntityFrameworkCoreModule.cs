@@ -61,7 +61,7 @@ public static class EntityFrameworkCoreModule
         }
 
         services.AddSingleton(new PersistenceProvider(PersistenceProviderKind.EntityFrameworkCore));
-        services.TryAddSingleton<ICloudLClock>(_ => new CloudLClock(CloudLTime.Current));
+        services.TryAddSingleton<ICloudLClock>(CloudLClock.Default);
 
         services.AddDbContext<TContext>((serviceProvider, options) =>
         {

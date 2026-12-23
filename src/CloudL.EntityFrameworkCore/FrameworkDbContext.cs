@@ -50,9 +50,9 @@ public abstract class FrameworkDbContext : DbContext
         _domainEventDispatcher = domainEventDispatcher;
         _currentUser = currentUser;
         // 正常路径由 AddCloudLEntityFrameworkCore 从 DI 挂入时钟；
-        // 手工 new 的context/测试保持旧的静态口径作为兼容回退。
+        // 手工 new 的 context/测试回退不可变的 Utc 默认时钟（不再读取旧静态门面）。
         _clock = options.FindExtension<CloudLClockOptionsExtension>()?.Clock
-                 ?? new CloudLClock(CloudLTime.Current);
+                 ?? CloudLClock.Default;
     }
 
     /// <summary>
@@ -227,7 +227,8 @@ public abstract class FrameworkDbContext : DbContext
 
         base.ConfigureConventions(configurationBuilder);
 
-        // 首选：由提供程序包在 UseCloudL* 中挂载自己的约定。新增数据库时只需在提供程序包里维护。
+        // 由提供程序包在 UseCloudL* 中挂载自己的约定。核心不再按 ProviderName 识别数据库；
+        // 新增数据库只需在提供程序包里维护约定，不必修改这里。
         var providerConventions = this
             .GetService<IDbContextOptions>()
             .FindExtension<CloudLModelConventionsExtension>();
@@ -235,28 +236,6 @@ public abstract class FrameworkDbContext : DbContext
         if (providerConventions is not null)
         {
             providerConventions.ConfigureConventions(configurationBuilder);
-            return;
-        }
-
-        // 兼容旧用法：业务直接调用 UseNpgsql / UseDm、没有经过 UseCloudL* 时，保留按名字的兜底分支。
-        // 新提供程序不要往这里加分支；请使用 CloudLModelConventionsExtension（下个大版本会移除本段）。
-        // Npgsql 默认把 DateTime 映射成 timestamptz（带时区）；SQL Server 的 datetime2 本来就不带时区
-        if (Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true)
-        {
-            configurationBuilder.Properties<DateTime>().HaveColumnType("timestamp without time zone");
-            configurationBuilder.Properties<DateTime?>().HaveColumnType("timestamp without time zone");
-        }
-        // 达梦：provider 默认的 TIMESTAMP 本身不带时区，这里显式写出来，避免依赖 provider 默认值
-        //
-        // ⚠️ 修复（原实现有 bug，且是静默失效）：这一支原本嵌在上面 Npgsql 的 if <strong>内部</strong>。
-        //    达梦的 ProviderName 是 "DM.Microsoft.EntityFrameworkCore"，不含 "Npgsql"，
-        //    所以外层条件恒为假 —— 达梦这段约定<strong>一次也不会执行</strong>，既不报错也不告警；
-        //    表现是时间列类型悄悄退化成 provider 默认值，只有在达梦上实测列类型时才会发现。
-        //    凡是非 Npgsql 的提供程序（达梦等）都会踩到这一点，故改为与 Npgsql 并列的分支，两者都保留。
-        else if (Database.ProviderName?.Contains("Dm", StringComparison.OrdinalIgnoreCase) == true)
-        {
-            configurationBuilder.Properties<DateTime>().HaveColumnType("TIMESTAMP");
-            configurationBuilder.Properties<DateTime?>().HaveColumnType("TIMESTAMP");
         }
     }
 

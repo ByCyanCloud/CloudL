@@ -1,11 +1,12 @@
 ## [Unreleased]
 
-> ⚠️ **已有 NuGet 业务项目升级前请先确认以下行为变化**（本批未删除公开成员，ApiCompat 通过；以下不是编译错误，而是运行语义变化）：
+> ⚠️ **已有 NuGet 业务项目升级前请先确认以下变化**（本批未删除公开成员；除运行语义变化外，还包含 `[Obsolete]` 警告与需要调整装配的破坏性变更）：
 >
 > 1. **SqlSugar 乐观锁变严格**：`UpdateAsync(entity)` 现在会用实体携带的 `RowVersion` 做条件更新；旧代码若直接更新新建/未先查询的实体，
 >    会得到 `ConcurrencyConflictException`（不再静默覆盖）。先查询实体，或改用 `UpdateAsync(entity, expectedRowVersion)`。
-> 2. **`AddCloudLTime` 不再写 `CloudLTime` 静态**：`Time:Clock` 改为注册容器级 `ICloudLClock`。业务代码若直接调用
->    `CloudLTime.Now()` / `CloudLTime.Configure(...)`，请改为注入 `ICloudLClock`（旧静态只保留为兼容回退）。
+> 2. **`CloudLTime` 静态门面已过时且框架内部不再使用**：`Time:Clock` 改为注册容器级 `ICloudLClock`。业务代码若直接调用
+>    `CloudLTime.Now()` / `CloudLTime.Configure(...)`，升级会出现 `CS0618` 过时警告（项目开了 warnings-as-errors 会编译失败），
+>    请改为注入 `ICloudLClock`；手工构造、未注入时钟的 Context/仓储现在回退不可变 `CloudLClock.Default`（Utc），不再读旧静态配置。
 > 3. **`Logging:RevealSensitiveDataInLogs=false` 现在对验证/异常/认证失败日志的 query 也脱敏**；若显式设为 `false`，这些日志里的
 >    `access_token` 等不再明文（默认 `true` 的输出不变）。
 > 4. **领域事件与重试边界修正**：EF 执行策略不再重放提交后的领域事件处理；保存失败不再清空实体上的领域事件；SqlSugar 提交后先结束事务深度再分发事件。
@@ -13,6 +14,8 @@
 > 5. **仓储分页参数开始强制校验**：`GetPagedAsync` 现在对 `pageIndex < 1`、`pageSize < 1`、`pageSize > 100`
 >    或偏移量溢出直接抛 `ArgumentOutOfRangeException`（HTTP 层的 `PagedRequestDto` 原本就会校验/模板服务会 clamp，
 >    直接调用仓储且依赖数据库自行处理的代码需先修正参数）。
+> 6. **移除按 `ProviderName` 的模型约定兜底**：直接调用 `UseNpgsql(...)` / `UseDm(...)` 的 Context 不再套用框架的时间列约定；
+>    必须改用 `UseCloudLPostgreSql(...)` / `UseCloudLDm(...)`，或自行注册 `CloudLModelConventionsExtension`。
 >
 > 框架模板的 `Program.cs` / 模块文件是“复制”而非 NuGet 依赖：升级包不会自动更新它们，建议按 `CONTRACT.md §7` 运行
 > `pwsh ./build/compare-template.ps1 -ProjectPath <项目根>` 合并；不合并也不影响已有 API，但拿不到模板的后续改进。
@@ -40,7 +43,9 @@
   异常中间件、JWT 认证失败与限流响应统一经由 `ApiResponseWriter` 写出。
 - **EF 数据库模型约定下放到提供程序包**：新增 `CloudLModelConventionsExtension`；
   `UseCloudLPostgreSql` / `UseCloudLDm` 通过它挂载时间列类型约定，新增提供程序无需修改 `FrameworkDbContext`。
-  核心保留按 `ProviderName` 的旧兜底分支以兼容直接调用 `UseNpgsql` / `UseDm` 的存量项目（下个 major 移除）。
+  现在进一步移除了核心中按 `ProviderName` 的旧兜底分支：列约定只由提供程序通过该扩展挂载，核心不再包含数据库名称判断。
+- **旧静态 `CloudLTime` 标记 `[Obsolete]` 且内部彻底脱钩**：Web、EF、SqlSugar、迁移执行器与实体构造占位均改用
+  `ICloudLClock` 或不可变 `CloudLClock.Default`（Utc）；静态类仅为旧代码源码兼容保留，后续主版本移除。
 - **模板示例改为兼容两种 ORM 的写法**：`UserService` 的 `CreateAsync` / `UpdateAsync` / `DeleteAsync`
   把多步数据库写入包进 `IUnitOfWork.ExecuteInTransactionAsync`，不再依赖 EF 的延迟提交语义；
   刷新令牌/访问令牌的过期时间改用注入的 `TimeProvider`，不再直接读 `DateTimeOffset.UtcNow`。
@@ -82,10 +87,14 @@
 - `Logging:RevealSensitiveDataInLogs=false` 时，验证失败、异常与认证失败日志中的 query 由明文变为脱敏；
   默认值 `true` 的日志内容不变。
 - `Time:Clock` 为非法值时现在在服务注册阶段抛 `InvalidOperationException`；合法配置行为不变。
-- ⚠️ `AddCloudLTime` 不再同步 `CloudLTime` 静态。依赖 `CloudLTime.Now()`/`Configure()` 的旧代码仍可手工配置并继续工作，
-  但它与 `Time:Clock` 的自动同步已取消；新代码/非 Web 宿主请注入或注册 `ICloudLClock`。EF/SqlSugar 的实际审计时间走容器时钟。
+- ⚠️ `CloudLTime` 已标记 `[Obsolete]`，且 `AddCloudLTime`/持久化/迁移/实体构造占位全部不再读取或配置它。直接调用旧静态 API
+  会产生 `CS0618` 警告（warnings-as-errors 下会失败）；手工构造且未注入时钟的 EF Context / SqlSugar 仓储回退不可变
+  `CloudLClock.Default`（Utc），原 `CloudLTime.Configure(...)` 不再影响它们。请注入或注册 `ICloudLClock`；EF/SqlSugar 实际审计时间走容器时钟。
+- ⚠️ **直接使用 `UseNpgsql(...)` / `UseDm(...)` 的 Context 不再应用框架的“不带时区时间列”等模型约定**：请改用
+  `UseCloudLPostgreSql(...)` / `UseCloudLDm(...)`，或手工添加 `CloudLModelConventionsExtension`（可通过公开构造器注册到
+  `DbContextOptionsBuilder`）。`UseCloudLPostgreSql` / `UseCloudLDm` 的结果不变。直接 `UseSqlServer` 原本不需要时间列约定，不受影响。
 - 实体 `CreatedAt` 在插入时由持久化时钟写入（`CreatedAt` 构造占位值不再决定落库值）；手工构造的 EF Context / SqlSugar 仓储
-  未注入时钟时回退 `CloudLTime.Current`（默认 Utc）。
+  未注入时钟时回退 `CloudLClock.Default`（Utc）。
 - EF `SaveChanges` 失败后，实体上的领域事件不会再被无条件清空：如果后续在同一实体上成功保存，事件会在那次成功保存后分发。
   不打算重试失败实体时，丢弃该实体/上下文即可；需要清理其待发事件可调用 `ClearDomainEvents()`。
 - EF 提交后领域事件处理器抛错仍会向调用方抛出（此时数据已提交，这是既有的“提交后分发”代价），但不再导致事务自动重放。

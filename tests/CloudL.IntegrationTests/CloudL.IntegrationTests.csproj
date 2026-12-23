@@ -24,10 +24,10 @@
     <ProjectReference Include="..\..\src\CloudL.AspNetCore\CloudL.AspNetCore.csproj" />
     <ProjectReference Include="..\..\src\CloudL.Core\CloudL.Core.csproj" />
     <ProjectReference Include="..\..\src\CloudL.EntityFrameworkCore\CloudL.EntityFrameworkCore.csproj" />
-    <!-- 时间列约定的回归测试要按真实 ProviderName 分支，PostgreSQL 侧直接用框架的 Npgsql 提供程序包。
-         达梦侧不能引用：DM 官方 EF Core 9 版提供程序在 EF Core 10 上调用即抛 MissingMethodException，
-         那个分支改用"假提供程序名"触发（见 ProviderTimeColumnConventionTests 的注释）。 -->
+    <!-- PostgreSQL 侧用真实提供程序包验证 UseCloudLPostgreSql；达梦侧只引用包并调用内部约定挂载方法，
+         不调用 UseCloudLDm（DM 官方 EF Core 9 提供程序在 EF Core 10 上调用即抛 MissingMethodException）。 -->
     <ProjectReference Include="..\..\src\CloudL.EntityFrameworkCore.PostgreSql\CloudL.EntityFrameworkCore.PostgreSql.csproj" />
+    <ProjectReference Include="..\..\src\CloudL.EntityFrameworkCore.Dm\CloudL.EntityFrameworkCore.Dm.csproj" />
   </ItemGroup>
 
 </Project>

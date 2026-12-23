@@ -78,7 +78,7 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
         Client = client;
         UnitOfWork = unitOfWork;
         CurrentUser = currentUser;
-        Clock = clock ?? new CloudLClock(CloudLTime.Current);
+        Clock = clock ?? CloudLClock.Default;
     }
 
     /// <summary>实体查询对象。</summary>

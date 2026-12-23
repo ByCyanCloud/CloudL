@@ -25,6 +25,14 @@ public static class PostgreSqlDbContextOptionsExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
         optionsBuilder.UseNpgsql(connectionString);
+        return optionsBuilder.UseCloudLPostgreSqlModelConventions();
+    }
+
+    /// <summary>只挂载 PostgreSQL 的 CloudL 模型约定（供组合自定义数据库配置与测试使用）。</summary>
+    internal static DbContextOptionsBuilder UseCloudLPostgreSqlModelConventions(
+        this DbContextOptionsBuilder optionsBuilder)
+    {
+        ArgumentNullException.ThrowIfNull(optionsBuilder);
 
         ((IDbContextOptionsBuilderInfrastructure)optionsBuilder).AddOrUpdateExtension(
             new CloudLModelConventionsExtension("PostgreSql", conventions =>

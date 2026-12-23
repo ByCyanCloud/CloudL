@@ -24,4 +24,8 @@
     <ProjectReference Include="..\CloudL.EntityFrameworkCore\CloudL.EntityFrameworkCore.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="CloudL.IntegrationTests" />
+  </ItemGroup>
+
 </Project>

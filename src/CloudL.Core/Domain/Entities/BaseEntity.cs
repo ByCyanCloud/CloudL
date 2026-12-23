@@ -44,9 +44,10 @@ public abstract class Entity : BaseEntity
 
     protected Entity()
     {
-        // 必须用 CloudLTime：框架不存储时区，时间列是 timestamp without time zone，
+        // 框架不存储时区，时间列是 timestamp without time zone，
         // 写 Kind=Utc 会被 Npgsql 拒绝（Cannot write DateTime with Kind=UTC to ...）。
-        CreatedAt = CloudLTime.Now();
+        // 这里只是实体构造时的占位值；真正的落库创建时间在持久化阶段由注入的 ICloudLClock 写入。
+        CreatedAt = CloudLClock.Default.Now();
     }
 }
 

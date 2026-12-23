@@ -104,7 +104,7 @@ public static class ServiceCollectionExtensions
     /// </summary>
     /// <remarks>
     /// 非法口径在<strong>服务注册阶段</strong>就失败（早于宿主启动与第一次写入实体）。
-    /// 时钟以 <see cref="ICloudLClock"/> 注册到当前容器的 DI，不写进程级 <see cref="CloudLTime"/> 静态，
+    /// 时钟以 <see cref="ICloudLClock"/> 注册到当前容器的 DI，不写进程级 <c>CloudLTime</c> 静态，
     /// 因此同进程多个宿主可以拥有不同口径。需要自定义时钟请在调用本方法<strong>之后</strong>覆盖注册。
     /// </remarks>
     public static IServiceCollection AddCloudLTime(

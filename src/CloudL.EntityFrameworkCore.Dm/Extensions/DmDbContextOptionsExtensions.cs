@@ -33,6 +33,14 @@ public static class DmDbContextOptionsExtensions
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
         optionsBuilder.UseDm(connectionString);
+        return optionsBuilder.UseCloudLDmModelConventions();
+    }
+
+    /// <summary>只挂载达梦的 CloudL 模型约定（供组合自定义数据库配置与测试使用）。</summary>
+    internal static DbContextOptionsBuilder UseCloudLDmModelConventions(
+        this DbContextOptionsBuilder optionsBuilder)
+    {
+        ArgumentNullException.ThrowIfNull(optionsBuilder);
 
         ((IDbContextOptionsBuilderInfrastructure)optionsBuilder).AddOrUpdateExtension(
             new CloudLModelConventionsExtension("Dm", conventions =>

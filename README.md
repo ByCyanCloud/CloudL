@@ -160,10 +160,11 @@ dotnet package update CloudL.Core@0.1.0
   ```csharp
   services.AddSingleton<ICloudLClock>(new CloudLClock(new TimeOptions { Clock = "+08:00" }));
   ```
-  `AddCloudLEntityFrameworkCore` / `AddCloudLSqlSugar` 会用 `TryAdd` 补一个回退时钟：未注册时回退旧的
-  `CloudLTime` 静态口径（默认 `Utc`）。因此要让 `Time:Clock` 生效，请调用 `AddCloudLTime(configuration)` 或自行注册 `ICloudLClock`。
-- 旧静态 `CloudLTime` 仍保留作为源码兼容回退（手工 `CloudLTime.Configure(...)` 只影响直接调用旧 API 的代码和没有注入时钟的回退路径）；
-  新代码请注入 `ICloudLClock`。JWT 的 `iat` / `nbf` / `exp` 属于协议时间，使用注入的 UTC `TimeProvider`，不受业务 `Time:Clock` 影响。
+  `AddCloudLEntityFrameworkCore` / `AddCloudLSqlSugar` 会用 `TryAdd` 补一个不可变回退 `CloudLClock.Default`（`Utc`）。
+  因此要让 `Time:Clock` 生效，请调用 `AddCloudLTime(configuration)` 或自行注册 `ICloudLClock`。
+- 旧静态 `CloudLTime` 已标记 `[Obsolete]`，仅为旧代码源码兼容保留；**框架内部已不再读取或配置它**，计划在后续主版本移除。
+  手工构造且未注入时钟的 EF Context / SqlSugar 仓储使用 `CloudLClock.Default`，不再读取 `CloudLTime.Configure(...)` 的结果。
+  JWT 的 `iat` / `nbf` / `exp` 属于协议时间，使用注入的 UTC `TimeProvider`，不受业务 `Time:Clock` 影响。
 
 ## 限流
 
@@ -265,7 +266,9 @@ services.AddCloudLEntityFrameworkCore<AppDbContext>(options =>
 - 提供程序在**代码里显式选择**，而不是靠配置里的名字字符串 —— 用错会在编译期暴露，而不是运行期。
 - `GetRequiredConnectionString()` 在连接串缺失或为空白时给出明确的配置路径，而不是等到第一次访问数据库。
 - 数据库列类型等模型约定由提供程序包通过 `CloudLModelConventionsExtension` 挂载（`UseCloudLPostgreSql` / `UseCloudLDm` 已使用）。
-  新增提供程序不需要修改 `FrameworkDbContext`；核心仍保留按 `ProviderName` 的旧兜底分支，兼容直接调用 `UseNpgsql` / `UseDm` 的存量项目。
+  核心不再按 `ProviderName` 识别数据库，新增提供程序不需要修改 `FrameworkDbContext`；反过来，业务必须通过
+  `UseCloudLPostgreSql` / `UseCloudLDm`（或自行注册 `CloudLModelConventionsExtension`）使用列约定，直接调用
+  `UseNpgsql` / `UseDm` 不会再套用框架的“不带时区时间列”等约定。
 
 ## 模板包（dotnet new）
 

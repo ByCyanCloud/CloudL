@@ -89,7 +89,7 @@
 |---|---|
 | JSON 命名 | 属性名 `snake_case`；**字典键原样保留**（`{"USD":"美元"}` 不会被改成 `usd`）；忽略 `null`；中文不转义 |
 | Query 命名 | 只支持 **camelCase**（如 `pageIndex`；MVC 大小写不敏感，PascalCase 亦可）；**Swagger 文档同步显示 camelCase**；请求体/响应体 JSON 仍为 snake_case |
-| **时间** | 业务与审计时间**一律不带时区**：库里是墙上钟时间（`timestamp without time zone` / `datetime2`），API 输出**不带 `Z`**；口径由 `Time:Clock` 决定（`Utc` / 固定偏移如 `+08:00` / `Local`），通过注入的 `ICloudLClock` 生效（同一进程不同容器互不影响）；非法口径在 `AddCloudLTime` 注册期即失败；旧静态 `CloudLTime` 仅兼容回退 |
+| **时间** | 业务与审计时间**一律不带时区**：库里是墙上钟时间（`timestamp without time zone` / `datetime2`），API 输出**不带 `Z`**；口径由 `Time:Clock` 决定（`Utc` / 固定偏移如 `+08:00` / `Local`），通过注入的 `ICloudLClock` 生效（同一进程不同容器互不影响）；非法口径在 `AddCloudLTime` 注册期即失败；旧静态 `CloudLTime` 已标记过时且框架内部不使用，无注入时钟时回退不可变 `CloudLClock.Default`（`Utc`） |
 | **协议时间** | JWT 的 `iat` / `nbf` / `exp` 按 RFC 7519 是 epoch 秒（UTC），**必须用 UTC，不要改成业务墙上钟 `ICloudLClock`** —— 否则配 `Clock=Local` 后令牌会整体偏移；JWT 服务使用注入的 UTC `TimeProvider` |
 | 统一响应 | `{ success, status_code, message, data \| errors, error_id, error_detail(仅开发环境且 5xx) }` |
 | 业务码 | 2000 成功、4000/4001 参数与业务校验、4010/4011 认证、4030 权限、4040 不存在、4090 冲突、4290 限流、4291 账号锁定、5000 服务端、5020/5040 下游 |

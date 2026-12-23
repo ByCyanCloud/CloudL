@@ -46,8 +46,8 @@ public abstract class AuditableEntity<TKey> : Entity<TKey>, IAuditable
     }
 
     /// <summary>标记实体已被修改（设置 UpdatedAt）。</summary>
-    /// <remarks>用 <c>CloudLTime.Now()</c>：时间列不带时区，写 <c>Kind=Utc</c> 会被 Npgsql 拒绝。</remarks>
-    protected void MarkAsUpdated() => UpdatedAt = CloudLTime.Now();
+    /// <remarks>使用不可变默认墙上钟占位；写入数据库前会由持久化层按 ICloudLClock 刷新。时间列不带时区。</remarks>
+    protected void MarkAsUpdated() => UpdatedAt = CloudLClock.Default.Now();
 
     /// <summary>设置创建人。</summary>
     protected void SetCreatedBy(Guid userId) => CreatedBy = userId;
@@ -75,8 +75,8 @@ public abstract class AuditableEntity : Entity, IAuditable
     }
 
     /// <summary>标记实体已被修改（设置 UpdatedAt）。</summary>
-    /// <remarks>用 <c>CloudLTime.Now()</c>：时间列不带时区，写 <c>Kind=Utc</c> 会被 Npgsql 拒绝。</remarks>
-    protected void MarkAsUpdated() => UpdatedAt = CloudLTime.Now();
+    /// <remarks>使用不可变默认墙上钟占位；写入数据库前会由持久化层按 ICloudLClock 刷新。时间列不带时区。</remarks>
+    protected void MarkAsUpdated() => UpdatedAt = CloudLClock.Default.Now();
 
     /// <summary>设置创建人。</summary>
     protected void SetCreatedBy(Guid userId) => CreatedBy = userId;

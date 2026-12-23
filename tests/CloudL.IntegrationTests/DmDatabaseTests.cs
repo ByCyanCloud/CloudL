@@ -205,7 +205,7 @@ public class DmDatabaseTests
             await client.Insertable(new SchemaHistoryRow
             {
                 Version = longVersion,
-                AppliedAt = CloudL.Domain.Shared.Time.CloudLTime.Now()
+                AppliedAt = CloudL.Domain.Shared.Time.CloudLClock.Default.Now()
             }).ExecuteCommandAsync();
 
             var stored = await client.Queryable<SchemaHistoryRow>()
