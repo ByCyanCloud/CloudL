@@ -1,25 +1,13 @@
-using CloudL.AspNetCore.Startup;
-using CloudL.AspNetCore.HttpApi.Swagger;
-using CloudL.Domain.Shared.Time;
 using System.Reflection;
-using System.Text;
-using CloudL.AspNetCore.Configuration;
 using CloudL.AspNetCore.HttpApi.Extensions;
 using CloudL.AspNetCore.HttpApi.Exceptions;
-using CloudL.AspNetCore.Infrastructure.Services;
 using CloudL.AspNetCore.Logging;
-using CloudL.Application.Contracts.IServices;
-using CloudL.Domain.Shared.Constants;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+using CloudL.AspNetCore.Startup;
+using CloudL.Domain.Shared.Time;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using Microsoft.IdentityModel.Tokens;
 
 namespace CloudL.AspNetCore.Extensions;
 

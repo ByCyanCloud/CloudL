@@ -21,11 +21,11 @@
 | `CloudL.EntityFrameworkCore.SqlServer` | SQL Server 提供程序：`options.UseCloudLSqlServer(connectionString)` |
 | `CloudL.SqlSugar` | **SqlSugar 持久化实现**（与 `CloudL.EntityFrameworkCore` **并列二选一**，适用达梦等国产库）：`AddCloudLSqlSugar(...)`、`SqlSugarRepository<,>`、`SqlSugarUnitOfWork`、`SqlSugarMigrationRunner`（版本化脚本迁移） |
 | `CloudL.EntityFrameworkCore.Dm` | 达梦（DM）提供程序：`options.UseCloudLDm(connectionString)`。⚠️ 依赖达梦官方 **EF Core 9** 版提供程序而框架用 EF Core 10，属**未经真实达梦实例验证**的组合 |
-| `CloudL.AspNetCore` | 统一响应、全局异常中间件、模型验证过滤器、**query 命名校验**、**IP 维度限流**、**账号锁定**、JWT/CORS/Swagger、当前用户上下文、PBKDF2 密码哈希、HTTP 客户端封装、**请求日志与脱敏**、`AddCloudLAspNetCore()` |
+| `CloudL.AspNetCore` | **聚合与兼容入口包**：`AddCloudLAspNetCore()` 全量总装、旧扩展门面、启动信息日志与类型转发；具体能力由以下 Web / Security / Logging / HttpClients / Time 拆分包提供 |
 | `CloudL.AspNetCore.HttpClients` | 从 AspNetCore 拆出的独立 HTTP 客户端包：`IHttpClientService` 默认实现、`HttpClientEntryOptions`、`AddCloudLHttpClients`；主包仍通过它提供同一能力 |
 | `CloudL.AspNetCore.Logging` | 从 AspNetCore 拆出的独立日志包：`ISensitiveDataLogPolicy`、`SensitiveDataRedactor`、请求日志入口与 `AddCloudLSensitiveDataLogging`；主包仍通过它提供同一能力 |
 | `CloudL.AspNetCore.Security` | 从 AspNetCore 拆出的安全实现包：JWT 选项/令牌服务、当前用户、PBKDF2 密码哈希、Refresh Token 存储、登录失败保护、`AddCloudLAccountSecurity` 与 `AddCloudLJwtAuthentication`（含统一 401/403 响应） |
-| `CloudL.AspNetCore.Web` | 从 AspNetCore 拆出的 Web 交付约定包：`ApiResponse`、异常映射中间件、验证过滤器、JSON 约定、MVC/CORS/限流/Swagger/`WebServiceCollectionExtensions`；主包旧入口保留并委托 |
+| `CloudL.AspNetCore.Web` | 从 AspNetCore 拆出的 Web 交付约定包：`ApiResponse`、异常映射中间件、验证过滤器、JSON 约定、MVC/CORS/限流/Swagger、`WebServiceCollectionExtensions`、`WebApplicationBuilderExtensions`；主包旧入口保留并委托 |
 | `CloudL.Templates` | `dotnet new` 模板（九层业务骨架），短名 `cloudl`；`dotnet new install CloudL.Templates` |
 
 ## 架构概览

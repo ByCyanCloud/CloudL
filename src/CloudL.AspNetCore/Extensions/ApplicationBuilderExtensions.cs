@@ -1,32 +1,29 @@
 using CloudL.AspNetCore.Logging;
-using CloudL.AspNetCore.HttpApi.Middlewares;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace CloudL.AspNetCore.Extensions;
 
 /// <summary>
-/// 应用管道（<see cref="IApplicationBuilder"/>）扩展。
+/// 应用管道（<see cref="IApplicationBuilder"/>）兼容门面；实际实现已拆到 Web / Logging 包。
 /// </summary>
 public static class ApplicationBuilderExtensions
 {
-    /// <summary>超过该大小的请求体不做缓冲。</summary>
-    private const long MaxBufferedBodySize = 64 * 1024;
-
     /// <summary>
     /// 启用框架的统一异常中间件；异常由 DI 中的 <c>IExceptionMapper</c> 映射，默认使用
     /// <see cref="CloudL.AspNetCore.HttpApi.Exceptions.DefaultExceptionMapper"/>。
+    /// <para>实现位于 <c>CloudL.AspNetCore.Web</c> 拆分包；本方法作为兼容门面保留并直接委托。</para>
     /// </summary>
     public static IApplicationBuilder UseCloudLExceptionHandling(this IApplicationBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
 
-        return app.UseMiddleware<ExceptionHandlingMiddleware>();
+        return CloudL.AspNetCore.Web.Extensions.WebApplicationBuilderExtensions
+            .UseCloudLExceptionHandling(app);
     }
 
     /// <summary>
     /// 只为"需要事后回读请求体"的请求启用请求体缓冲：<strong>非 multipart 且体积可控</strong>。
+    /// <para>实现位于 <c>CloudL.AspNetCore.Web</c> 拆分包；本方法作为兼容门面保留并直接委托。</para>
     /// </summary>
     /// <remarks>
     /// <para>为什么不能无条件调用 <c>Request.EnableBuffering()</c>：它会把请求体换成缓冲流
@@ -39,22 +36,8 @@ public static class ApplicationBuilderExtensions
     {
         ArgumentNullException.ThrowIfNull(app);
 
-        return app.Use(async (context, next) =>
-        {
-            var contentLength = context.Request.ContentLength;
-            var isMultipart = context.Request.ContentType?.StartsWith("multipart/", StringComparison.OrdinalIgnoreCase) == true;
-
-            // 分块传输（ContentLength 为 null）无法预判大小，同样不缓冲 —— 否则收窄就落空了
-            var isUnknownSize = contentLength is null;
-            var isTooLarge = contentLength > MaxBufferedBodySize;
-
-            if (!isMultipart && !isUnknownSize && !isTooLarge)
-            {
-                context.Request.EnableBuffering();
-            }
-
-            await next(context).ConfigureAwait(false);
-        });
+        return CloudL.AspNetCore.Web.Extensions.WebApplicationBuilderExtensions
+            .UseCloudLRequestBodyBuffering(app);
     }
 
     /// <summary>

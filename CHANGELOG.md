@@ -95,6 +95,9 @@
 - **Security 包承接 JWT Bearer 注册实现**：两个 `AddCloudLJwtAuthentication` 重载及认证失败响应日志/统一响应写出从
   `CloudL.AspNetCore` 移入 `CloudL.AspNetCore.Security`；Security 增加对 Web/Logging 拆分包的项目依赖，主包移除
   `Microsoft.AspNetCore.Authentication.JwtBearer` 与 `Microsoft.Bcl.Cryptography` 的直接包引用（由 Security 传递）。
+- **Web 包承接剩余管道辅助实现**：`UseCloudLExceptionHandling` 与 `UseCloudLRequestBodyBuffering` 的实现迁入
+  `CloudL.AspNetCore.Web.Extensions.WebApplicationBuilderExtensions`；主包旧入口保留并委托，清空主包的空包引用并清理
+  堆积 using。`CloudL.AspNetCore` 现为聚合/兼容入口包（`AddCloudLAspNetCore`、旧门面、启动信息日志）。
 - **新增不依赖 ASP.NET Core 的 `CloudL.Time` 包**：把 `AddCloudLTime` 的配置绑定、`Time:Clock` 校验与
   `ICloudLClock`/`TimeProvider` 注册实现移入新包；`CloudL.AspNetCore` 旧扩展门面保留并委托，行为不变。
   `TimeOptions` / `ICloudLClock` / `CloudLClock` 等类型位置不变（仍在 `CloudL.Domain.Shared`）。
@@ -176,6 +179,8 @@
   `CloudL.AspNetCore.Web.Extensions` 下的入口。统一响应、异常映射、验证过滤器、JSON/限流等类型的程序集名已变为
   `CloudL.AspNetCore.Web`（依赖程序集名的反射/扫描代码需检查）。主包中 JWT Bearer 的认证失败响应通过 Web 的
   internal `ApiResponseWriter` 写出，公开 API 面不变。
+- 直接使用 Web 拆分包时，异常处理与请求体缓冲管道入口在 `CloudL.AspNetCore.Web.Extensions.WebApplicationBuilderExtensions`；
+  继续使用主包旧 `ApplicationBuilderExtensions` 的代码无需改动。
 - 仓储 `GetPagedAsync` 的非法分页参数现在由框架先抛 `ArgumentOutOfRangeException`；模板服务层原本就会 clamp，
   正常请求不受影响，直接以编程方式调用仓储的代码需遵守 `pageIndex >= 1`、`1 <= pageSize <= 100`。
 

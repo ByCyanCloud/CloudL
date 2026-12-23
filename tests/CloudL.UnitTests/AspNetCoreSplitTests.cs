@@ -50,5 +50,6 @@ public class AspNetCoreSplitTests
         Assert.Equal("CloudL.AspNetCore.Web", typeof(ApiResponse).Assembly.GetName().Name);
         Assert.Equal("CloudL.AspNetCore.Web", typeof(ValidationFilter).Assembly.GetName().Name);
         Assert.Equal("CloudL.AspNetCore.Web", typeof(CloudLJson).Assembly.GetName().Name);
+        Assert.Equal("CloudL.AspNetCore.Web", typeof(CloudL.AspNetCore.Web.Extensions.WebApplicationBuilderExtensions).Assembly.GetName().Name);
     }
 }

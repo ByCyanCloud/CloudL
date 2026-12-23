@@ -46,7 +46,8 @@
 `CloudL.Time` 是不依赖 ASP.NET Core 的独立时间注册包（`AddCloudLTime`），主包的旧扩展门面保留并委托；
 `TimeOptions` / `ICloudLClock` / `CloudLClock` 类型仍在 `CloudL.Domain.Shared`。
 `CloudL.AspNetCore.Web` 承载统一响应/异常映射/验证/JSON/MVC/CORS/限流/Swagger 与对应类型；其新入口在
-`CloudL.AspNetCore.Web.Extensions` 命名空间，主包的旧 `ServiceCollectionExtensions`/`ApplicationBuilderExtensions` 门面保留并委托。
+`CloudL.AspNetCore.Web.Extensions` 命名空间（含 `UseCloudLExceptionHandling` / `UseCloudLRequestBodyBuffering` 管道入口），
+主包的旧 `ServiceCollectionExtensions`/`ApplicationBuilderExtensions` 门面保留并委托。`CloudL.AspNetCore` 现为聚合/兼容入口包。
 
 **以下属于实现，请通过上表的接口替换，而不是直接依赖**：
 `EfCoreRepository<,>`、`EfCoreUnitOfWork`、`Pbkdf2PasswordHasher`、`JwtTokenService`、`InMemoryRefreshTokenStore`、
