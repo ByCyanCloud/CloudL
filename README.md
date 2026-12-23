@@ -23,11 +23,12 @@
 | `CloudL.AspNetCore` | 统一响应、全局异常中间件、模型验证过滤器、**query 命名校验**、**IP 维度限流**、**账号锁定**、JWT/CORS/Swagger、当前用户上下文、PBKDF2 密码哈希、HTTP 客户端封装、**请求日志与脱敏**、`AddCloudLAspNetCore()` |
 | `CloudL.AspNetCore.HttpClients` | 从 AspNetCore 拆出的独立 HTTP 客户端包：`IHttpClientService` 默认实现、`HttpClientEntryOptions`、`AddCloudLHttpClients`；主包仍通过它提供同一能力 |
 | `CloudL.AspNetCore.Logging` | 从 AspNetCore 拆出的独立日志包：`ISensitiveDataLogPolicy`、`SensitiveDataRedactor`、请求日志入口与 `AddCloudLSensitiveDataLogging`；主包仍通过它提供同一能力 |
+| `CloudL.AspNetCore.Security` | 从 AspNetCore 拆出的安全实现包：JWT 选项/令牌服务、当前用户、PBKDF2 密码哈希、Refresh Token 存储、登录失败保护与 `AddCloudLAccountSecurity`；JWT Bearer 注册暂留在主包 |
 | `CloudL.Templates` | `dotnet new` 模板（九层业务骨架），短名 `cloudl`；`dotnet new install CloudL.Templates` |
 
 ## 架构概览
 
-框架 = **13 个框架包（含 1 个 `CloudL.Core` 兼容元包） + 1 个模板包** + **9 层业务骨架**（由 `dotnet new cloudl` 生成）：
+框架 = **14 个框架包（含 1 个 `CloudL.Core` 兼容元包） + 1 个模板包** + **9 层业务骨架**（由 `dotnet new cloudl` 生成）：
 
 ```
 业务项目
@@ -75,7 +76,7 @@ CloudL/
 ├── nuget.config                   # 包源 + 源映射（防依赖混淆）
 ├── CloudL.slnx                     # 框架解决方案
 ├── build/pack.ps1                 # 打包脚本：pack + 推本地源 + 装模板
-├── src/                           # 十三个框架包（含兼容元包）
+├── src/                           # 十四个框架包（含兼容元包）
 ├── tests/                         # 单元测试 + 模板冒烟测试
 ├── packaging/CloudL.Templates/    # dotnet new 模板包（内容为 template/，九层业务骨架）
 └── local-feed/                    # 本机 NuGet 源（打包输出）
@@ -325,4 +326,4 @@ dotnet new cloudl -n MyCompany.BookStore -o ./BookStore
    基线更新后，`CompatibilitySuppressions.xml` 中针对旧基线的条目即失效，可以清理。
 4. **框架与模板共同依赖的包要同步升级**：例如 `Serilog.AspNetCore` 两边都引用（当前都是 10.0.0），
    只升一边会让消费方撞上 NU1605 包降级错误。
-5. **发布后核对**：nuget.org 上 14 个包（含 `CloudL.Core` 兼容元包与 `CloudL.Templates`）与符号包是否齐全、README 是否正常展示。
+5. **发布后核对**：nuget.org 上 15 个包（含 `CloudL.Core` 兼容元包与 `CloudL.Templates`）与符号包是否齐全、README 是否正常展示。

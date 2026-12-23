@@ -104,6 +104,7 @@ $projects = @(
     'src/CloudL.Core/CloudL.Core.csproj',
     'src/CloudL.AspNetCore.HttpClients/CloudL.AspNetCore.HttpClients.csproj',
     'src/CloudL.AspNetCore.Logging/CloudL.AspNetCore.Logging.csproj',
+    'src/CloudL.AspNetCore.Security/CloudL.AspNetCore.Security.csproj',
     'src/CloudL.EntityFrameworkCore/CloudL.EntityFrameworkCore.csproj',
     'src/CloudL.EntityFrameworkCore.PostgreSql/CloudL.EntityFrameworkCore.PostgreSql.csproj',
     'src/CloudL.EntityFrameworkCore.SqlServer/CloudL.EntityFrameworkCore.SqlServer.csproj',

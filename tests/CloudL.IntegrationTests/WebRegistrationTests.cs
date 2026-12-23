@@ -94,6 +94,23 @@ public class WebRegistrationTests
     }
 
     [Fact]
+    public void SecuritySplitPackage_Standalone_ShouldRegisterAccountSecurity()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        CloudL.AspNetCore.Security.Extensions.SecurityServiceCollectionExtensions.AddCloudLAccountSecurity(
+            services,
+            new ConfigurationBuilder().Build());
+
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IPasswordHasher>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IRefreshTokenStore>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<ILoginAttemptGuard>());
+    }
+
+    [Fact]
     public void AddCloudLJwtAuthentication_Standalone_ShouldResolveTokenServiceWithItsOwnTimeProvider()
     {
         var configuration = new ConfigurationBuilder()

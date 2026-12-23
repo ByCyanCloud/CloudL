@@ -23,4 +23,17 @@ public class AspNetCoreSplitTests
         Assert.Equal("CloudL.AspNetCore.Logging", typeof(SensitiveDataLogPolicy).Assembly.GetName().Name);
         Assert.Equal("CloudL.AspNetCore.Logging", typeof(SensitiveDataRedactor).Assembly.GetName().Name);
     }
+
+    [Fact]
+    public void SecurityTypes_ShouldResolveToDedicatedAssembly()
+    {
+        Assert.Equal("CloudL.AspNetCore.Security", typeof(JwtOptions).Assembly.GetName().Name);
+        Assert.Equal("CloudL.AspNetCore.Security", typeof(LoginProtectionOptions).Assembly.GetName().Name);
+        Assert.Equal("CloudL.AspNetCore.Security", typeof(PasswordHasherOptions).Assembly.GetName().Name);
+        Assert.Equal("CloudL.AspNetCore.Security", typeof(CurrentUser).Assembly.GetName().Name);
+        Assert.Equal("CloudL.AspNetCore.Security", typeof(JwtTokenService).Assembly.GetName().Name);
+        Assert.Equal("CloudL.AspNetCore.Security", typeof(Pbkdf2PasswordHasher).Assembly.GetName().Name);
+        Assert.Equal("CloudL.AspNetCore.Security", typeof(InMemoryLoginAttemptGuard).Assembly.GetName().Name);
+        Assert.Equal("CloudL.AspNetCore.Security", typeof(InMemoryRefreshTokenStore).Assembly.GetName().Name);
+    }
 }

@@ -143,6 +143,7 @@ public static class ServiceCollectionExtensions
 
     /// <summary>
     /// 只注册账户安全默认实现（密码哈希、Refresh Token 存储、登录失败锁定），不启用 JWT 与 MVC。
+    /// <para>实现位于 <c>CloudL.AspNetCore.Security</c> 拆分包；本方法作为兼容门面保留并直接委托。</para>
     /// </summary>
     public static IServiceCollection AddCloudLAccountSecurity(
         this IServiceCollection services,
@@ -151,23 +152,8 @@ public static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        services.AddOptions<PasswordHasherOptions>()
-            .Bind(configuration.GetSection(PasswordHasherOptions.SectionName))
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-
-        services.AddOptions<LoginProtectionOptions>()
-            .Bind(configuration.GetSection(LoginProtectionOptions.SectionName))
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-
-        // 登录锁定与 Refresh Token 存储依赖 TimeProvider；随账户安全模块一起注册，单独采用时也自洽。
-        services.TryAddSingleton(TimeProvider.System);
-        services.TryAddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
-        services.TryAddSingleton<IRefreshTokenStore, InMemoryRefreshTokenStore>();
-        services.TryAddSingleton<ILoginAttemptGuard, InMemoryLoginAttemptGuard>();
-
-        return services;
+        return CloudL.AspNetCore.Security.Extensions.SecurityServiceCollectionExtensions
+            .AddCloudLAccountSecurity(services, configuration);
     }
 
     /// <summary>
