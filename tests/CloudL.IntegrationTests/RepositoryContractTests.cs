@@ -113,6 +113,27 @@ public class RepositoryContractTests
         Assert.Equal("first", reloaded!.Name);
     }
 
+    [Theory]
+    [InlineData("EF", 0, 10)]
+    [InlineData("EF", 1, 0)]
+    [InlineData("EF", 1, 101)]
+    [InlineData("SqlSugar", 0, 10)]
+    [InlineData("SqlSugar", 1, 0)]
+    [InlineData("SqlSugar", 1, 101)]
+    public async Task GetPagedAsync_InvalidBounds_ShouldThrowBeforeQuerying(
+        string provider,
+        int pageIndex,
+        int pageSize)
+    {
+        var environment = await ContractEnvironment.CreateAsync(provider);
+        await using var _ = environment;
+        using var scope = environment.Services.CreateScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IRepository<ContractItem, Guid>>();
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => repository.GetPagedAsync(pageIndex, pageSize));
+    }
+
     private sealed class ContractEnvironment : IAsyncDisposable
     {
         private readonly SqliteConnection _keepAlive;

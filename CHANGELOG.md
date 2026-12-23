@@ -10,6 +10,9 @@
 >    `access_token` 等不再明文（默认 `true` 的输出不变）。
 > 4. **领域事件与重试边界修正**：EF 执行策略不再重放提交后的领域事件处理；保存失败不再清空实体上的领域事件；SqlSugar 提交后先结束事务深度再分发事件。
 >    依赖旧行为（例如把事件当重试去重、或在事件处理器里依赖事务内状态）的自定义代码请检查。
+> 5. **仓储分页参数开始强制校验**：`GetPagedAsync` 现在对 `pageIndex < 1`、`pageSize < 1`、`pageSize > 100`
+>    或偏移量溢出直接抛 `ArgumentOutOfRangeException`（HTTP 层的 `PagedRequestDto` 原本就会校验/模板服务会 clamp，
+>    直接调用仓储且依赖数据库自行处理的代码需先修正参数）。
 >
 > 框架模板的 `Program.cs` / 模块文件是“复制”而非 NuGet 依赖：升级包不会自动更新它们，建议按 `CONTRACT.md §7` 运行
 > `pwsh ./build/compare-template.ps1 -ProjectPath <项目根>` 合并；不合并也不影响已有 API，但拿不到模板的后续改进。
@@ -44,6 +47,10 @@
 - **仓储契约注释对齐实现**：`IRepository` XML 文档现在明确写出 EF 跟踪 vs SqlSugar 即时 SQL 的写时机差异、
   `FindSingleForUpdateAsync` 不保证数据库行锁、`DeleteByIdAsync` 在 SqlSugar 下不收集领域事件；
   新增一组同一用例分别运行 EF 与 SqlSugar 的仓储契约测试（CRUD 往返与过期并发更新）。
+- **SqlSugar 列约定从 DI 模块剥离**：列类型/列名/可空性/主键/`NotPersisted` 规则集中到内部
+  `SqlSugarColumnConventions`，`SqlSugarModule` 只保留注册与客户端配置，便于单独维护。
+- **仓储分页边界由 EF 与 SqlSugar 共用同一校验**：新增内部 `PagingGuard`，`GetPagedAsync` 在访问数据库前拒绝
+  `pageIndex < 1`、`pageSize < 1 / > 100` 以及 Skip 偏移量溢出，避免把错误参数交给 SQL 或产生 int 溢出。
 
 ### 修复
 
@@ -85,6 +92,8 @@
 - SqlSugar 提交后领域事件处理器里的新写入现在属于独立新事务并立即分发其领域事件；不再滞留在旧事务的延迟队列中。
 - 模板文件是复制式升级：现有业务项目若执行 `compare-template.ps1` 同步模板，会拿到 `UserService` 的事务化写法与
   新增的 `TimeProvider` 构造参数（DI 会自动注入，无需手工注册）；不运行脚本不影响 NuGet 包的现有 API。
+- 仓储 `GetPagedAsync` 的非法分页参数现在由框架先抛 `ArgumentOutOfRangeException`；模板服务层原本就会 clamp，
+  正常请求不受影响，直接以编程方式调用仓储的代码需遵守 `pageIndex >= 1`、`1 <= pageSize <= 100`。
 
 ## [0.7.5] - 2026-09-30
 

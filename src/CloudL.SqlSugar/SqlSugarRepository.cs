@@ -247,6 +247,7 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
         bool descending = true,
         CancellationToken cancellationToken = default)
     {
+        var skip = PagingGuard.GetSkip(pageIndex, pageSize);
         var query = Queryable;
 
         if (predicate is not null)
@@ -266,7 +267,7 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
 
         // 与 EF 版一致：pageIndex 为 1 基
         var items = await query
-            .Skip((pageIndex - 1) * pageSize)
+            .Skip(skip)
             .Take(pageSize)
             .ToListAsync()
             .ConfigureAwait(false);

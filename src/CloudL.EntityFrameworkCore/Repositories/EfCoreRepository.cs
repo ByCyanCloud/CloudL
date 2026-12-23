@@ -114,6 +114,7 @@ public class EfCoreRepository<TEntity, TKey> : IEfCoreRepository<TEntity, TKey>
         bool descending = true,
         CancellationToken cancellationToken = default)
     {
+        var skip = PagingGuard.GetSkip(pageIndex, pageSize);
         var query = DbSet.AsNoTracking().AsQueryable();
 
         if (predicate is not null)
@@ -131,7 +132,7 @@ public class EfCoreRepository<TEntity, TKey> : IEfCoreRepository<TEntity, TKey>
             : query.OrderBy(orderBy).ThenBy(entity => entity.Id);
 
         var items = await query
-            .Skip((pageIndex - 1) * pageSize)
+            .Skip(skip)
             .Take(pageSize)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);

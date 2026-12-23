@@ -68,7 +68,10 @@ public interface IRepository<TEntity, TKey>
         Expression<Func<TEntity, bool>>? predicate = null,
         CancellationToken cancellationToken = default);
 
-    /// <summary>分页查询。</summary>
+    /// <summary>
+    /// 分页查询；<paramref name="pageIndex"/> 从 1 开始，<paramref name="pageSize"/> 限 1 到 100，
+    /// 非法值在访问数据库前抛 <see cref="ArgumentOutOfRangeException"/>。
+    /// </summary>
     Task<PagedResult<TEntity>> GetPagedAsync(
         int pageIndex,
         int pageSize,
