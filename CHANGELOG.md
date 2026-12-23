@@ -95,6 +95,10 @@
 - **新增不依赖 ASP.NET Core 的 `CloudL.Time` 包**：把 `AddCloudLTime` 的配置绑定、`Time:Clock` 校验与
   `ICloudLClock`/`TimeProvider` 注册实现移入新包；`CloudL.AspNetCore` 旧扩展门面保留并委托，行为不变。
   `TimeOptions` / `ICloudLClock` / `CloudLClock` 等类型位置不变（仍在 `CloudL.Domain.Shared`）。
+- **从 `CloudL.AspNetCore` 拆出 `CloudL.AspNetCore.Web`**：把统一响应（`ApiResponse`）、异常映射/中间件、验证过滤器、
+  `CloudLJson`、CORS 选项、限流类型与 `AddCloudLControllers`/`AddCloudLJsonOptions`/`AddCloudLCors`/`AddCloudLSwagger`/
+  `UseCloudLSwagger` 的实现移到新包；原类型通过类型转发保留旧命名空间，主包旧扩展入口保留并委托。
+  Swagger 依赖随之移入 Web 包，主包通过引用 Web 包继续提供完整能力。
 
 ### 修复
 
@@ -149,7 +153,7 @@
   `CloudL.Core` 的类型转发解析到新程序集（需正常通过 NuGet 还原到新包）。程序集中不含真实类型是预期行为。
   若代码用 `Assembly.GetName().Name == "CloudL.Core"`、按程序集名扫描 `IRegister`/处理器/控制器，请改为扫描对应的新程序集或入口程序集。
   新模板的 csproj 是最小依赖示例；升级旧项目时建议运行 `compare-template.ps1` 后按需采纳（不强制）。
-- 新拆出的分包（`Domain.Shared` / `Domain` / `Application.Contracts` / `Application` / `CloudL.Time` / `AspNetCore.HttpClients` / `AspNetCore.Logging` / `AspNetCore.Security`）是首次发布，
+- 新拆出的分包（`Domain.Shared` / `Domain` / `Application.Contracts` / `Application` / `CloudL.Time` / `AspNetCore.HttpClients` / `AspNetCore.Logging` / `AspNetCore.Security` / `AspNetCore.Web`）是首次发布，
   尚未设置 ApiCompat 基线；首次发布后应为其补上 `PackageValidationBaselineVersion` 并启用包校验。
   `CloudL.Core` 仍按旧基线校验类型转发兼容性；EF/AspNetCore/SqlSugar 等既有包因基线 0.7.2 的旧依赖引用解析不完整，
   发布前仍需把基线更新为当前已发布版本后再复核一次。
@@ -163,6 +167,10 @@
   的程序集名由 `CloudL.AspNetCore` 变为 `CloudL.AspNetCore.Security`。
 - `CloudL.Time` 是新增独立入口：旧 `CloudL.AspNetCore.Extensions` 下的 `AddCloudLTime` 仍可用且委托到新包；
   非 ASP.NET 宿主可直接引用 `CloudL.Time` 并使用 `CloudL.Time.TimeServiceCollectionExtensions.AddCloudLTime(...)`。
+- `CloudL.AspNetCore.Web` 是增量拆包：继续引用 `CloudL.AspNetCore` 的项目行为不变；只引用 Web 包的宿主使用
+  `CloudL.AspNetCore.Web.Extensions` 下的入口。统一响应、异常映射、验证过滤器、JSON/限流等类型的程序集名已变为
+  `CloudL.AspNetCore.Web`（依赖程序集名的反射/扫描代码需检查）。主包中 JWT Bearer 的认证失败响应通过 Web 的
+  internal `ApiResponseWriter` 写出，公开 API 面不变。
 - 仓储 `GetPagedAsync` 的非法分页参数现在由框架先抛 `ArgumentOutOfRangeException`；模板服务层原本就会 clamp，
   正常请求不受影响，直接以编程方式调用仓储的代码需遵守 `pageIndex >= 1`、`1 <= pageSize <= 100`。
 

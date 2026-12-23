@@ -21,7 +21,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.Bcl.Cryptography" />
-    <PackageReference Include="Swashbuckle.AspNetCore" />
   </ItemGroup>
 
   <ItemGroup>
@@ -30,6 +29,7 @@
     <ProjectReference Include="..\CloudL.AspNetCore.HttpClients\CloudL.AspNetCore.HttpClients.csproj" />
     <ProjectReference Include="..\CloudL.AspNetCore.Logging\CloudL.AspNetCore.Logging.csproj" />
     <ProjectReference Include="..\CloudL.AspNetCore.Security\CloudL.AspNetCore.Security.csproj" />
+    <ProjectReference Include="..\CloudL.AspNetCore.Web\CloudL.AspNetCore.Web.csproj" />
     <ProjectReference Include="..\CloudL.Time\CloudL.Time.csproj" />
   </ItemGroup>
 

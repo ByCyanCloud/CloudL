@@ -129,6 +129,17 @@ public class WebRegistrationTests
     }
 
     [Fact]
+    public void WebSplitPackage_Standalone_ShouldRegisterExceptionMapping()
+    {
+        var services = new ServiceCollection();
+        CloudL.AspNetCore.Web.Extensions.WebServiceCollectionExtensions.AddCloudLExceptionHandling(services);
+
+        using var provider = services.BuildServiceProvider();
+
+        Assert.NotNull(provider.GetRequiredService<CloudL.AspNetCore.HttpApi.Exceptions.IExceptionMapper>());
+    }
+
+    [Fact]
     public void AddCloudLJwtAuthentication_Standalone_ShouldResolveTokenServiceWithItsOwnTimeProvider()
     {
         var configuration = new ConfigurationBuilder()

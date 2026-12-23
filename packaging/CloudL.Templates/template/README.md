@@ -32,7 +32,7 @@ Swagger：`http://localhost:10003/swagger`　健康检查：`http://localhost:10
 | `Application` | 用例编排、DTO 映射、领域事件处理器 | `CloudL.Application`（领域事件分发、`AddCloudLApplication` 容器级映射 `ICloudLMapper`） |
 | `Infrastructure` | 业务侧基础设施（邮件、短信、第三方适配） | `CloudL.AspNetCore`（聚合入口）/ `CloudL.AspNetCore.HttpClients`（`IHttpClientService` 实现） |
 | `EntityFrameworkCore` | `AppDbContext`、实体配置、**迁移** | `CloudL.EntityFrameworkCore`（`FrameworkDbContext`/仓储/配置基类） |
-| `HttpApi` | 控制器 | `CloudL.AspNetCore`（`BaseApiController`/统一响应/异常与验证） |
+| `HttpApi` | 控制器 | `CloudL.AspNetCore`（聚合入口）/ `CloudL.AspNetCore.Web`（`BaseApiController`/统一响应/异常与验证） |
 | `Web` | 启动与配置 | `CloudL.AspNetCore`（`AddCloudLAspNetCore`/JWT/CORS/Swagger） |
 | `DbMigrator` | 数据库迁移与种子数据 | `CloudL.EntityFrameworkCore` |
 

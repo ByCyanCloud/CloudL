@@ -45,6 +45,8 @@
 `AddCloudLAccountSecurity`；JWT Bearer 认证注册依赖统一失败响应，暂留在 `CloudL.AspNetCore` 主包。
 `CloudL.Time` 是不依赖 ASP.NET Core 的独立时间注册包（`AddCloudLTime`），主包的旧扩展门面保留并委托；
 `TimeOptions` / `ICloudLClock` / `CloudLClock` 类型仍在 `CloudL.Domain.Shared`。
+`CloudL.AspNetCore.Web` 承载统一响应/异常映射/验证/JSON/MVC/CORS/限流/Swagger 与对应类型；其新入口在
+`CloudL.AspNetCore.Web.Extensions` 命名空间，主包的旧 `ServiceCollectionExtensions`/`ApplicationBuilderExtensions` 门面保留并委托。
 
 **以下属于实现，请通过上表的接口替换，而不是直接依赖**：
 `EfCoreRepository<,>`、`EfCoreUnitOfWork`、`Pbkdf2PasswordHasher`、`JwtTokenService`、`InMemoryRefreshTokenStore`、
@@ -152,7 +154,7 @@
 
 - 🔒 数据库约定与配置键 → 只在 major 动，且必须写迁移说明；
 - ⛔ 公开类型/成员/接口 → 由 ApiCompat 拦，破了就要在抑制文件里登记**理由**；
-- 行为契约 → 先改框架测试（254 个用例：250 通过 + 4 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
+- 行为契约 → 先改框架测试（256 个用例：252 通过 + 4 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
 - 模板生成的文件 → 改动要能被第 4 步的比对脚本发现（保持文件路径稳定，别随意重命名）；
 - 框架与模板**共同引用**的第三方包（如 `Serilog.AspNetCore`）→ 两边必须同步升级。
 
