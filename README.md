@@ -15,6 +15,7 @@
 | `CloudL.Application.Contracts` | 应用层端口：分页 DTO、`ICurrentUser` / `IPasswordHasher` / `IJwtTokenService` / `IRefreshTokenStore` / `ILoginAttemptGuard` / `IHttpClientService` |
 | `CloudL.Application` | 领域事件分发与失败策略、容器级对象映射（`ICloudLMapper` + `AddCloudLApplication`）、Mapster 兼容全局约定 |
 | `CloudL.Core` | **兼容元包**：不包含实现，所有旧公开类型通过类型转发指向上面四个拆分包；已有项目可不改直接升级，新项目建议按需直接引用分包 |
+| `CloudL.Time` | 不依赖 ASP.NET Core 的时间口径注册包：`AddCloudLTime`、`Time:Clock` 校验与 `ICloudLClock` 注入（类型仍在 `CloudL.Domain.Shared`） |
 | `CloudL.EntityFrameworkCore` | 持久化核心（**与数据库无关**）：`FrameworkDbContext`（审计/乐观锁/领域事件）、`EfCoreRepository<,>`、`EfCoreUnitOfWork`（`ExecuteInTransactionAsync`）、实体配置基类、`AddCloudLEntityFrameworkCore<TContext>()`、`GetRequiredConnectionString()` |
 | `CloudL.EntityFrameworkCore.PostgreSql` | PostgreSQL 提供程序：`options.UseCloudLPostgreSql(connectionString)` |
 | `CloudL.EntityFrameworkCore.SqlServer` | SQL Server 提供程序：`options.UseCloudLSqlServer(connectionString)` |
@@ -28,7 +29,7 @@
 
 ## 架构概览
 
-框架 = **14 个框架包（含 1 个 `CloudL.Core` 兼容元包） + 1 个模板包** + **9 层业务骨架**（由 `dotnet new cloudl` 生成）：
+框架 = **15 个框架包（含 1 个 `CloudL.Core` 兼容元包） + 1 个模板包** + **9 层业务骨架**（由 `dotnet new cloudl` 生成）：
 
 ```
 业务项目
@@ -76,7 +77,7 @@ CloudL/
 ├── nuget.config                   # 包源 + 源映射（防依赖混淆）
 ├── CloudL.slnx                     # 框架解决方案
 ├── build/pack.ps1                 # 打包脚本：pack + 推本地源 + 装模板
-├── src/                           # 十四个框架包（含兼容元包）
+├── src/                           # 十五个框架包（含兼容元包）
 ├── tests/                         # 单元测试 + 模板冒烟测试
 ├── packaging/CloudL.Templates/    # dotnet new 模板包（内容为 template/，九层业务骨架）
 └── local-feed/                    # 本机 NuGet 源（打包输出）
@@ -326,4 +327,4 @@ dotnet new cloudl -n MyCompany.BookStore -o ./BookStore
    基线更新后，`CompatibilitySuppressions.xml` 中针对旧基线的条目即失效，可以清理。
 4. **框架与模板共同依赖的包要同步升级**：例如 `Serilog.AspNetCore` 两边都引用（当前都是 10.0.0），
    只升一边会让消费方撞上 NU1605 包降级错误。
-5. **发布后核对**：nuget.org 上 15 个包（含 `CloudL.Core` 兼容元包与 `CloudL.Templates`）与符号包是否齐全、README 是否正常展示。
+5. **发布后核对**：nuget.org 上 16 个包（含 `CloudL.Core` 兼容元包与 `CloudL.Templates`）与符号包是否齐全、README 是否正常展示。

@@ -32,6 +32,7 @@
     <PackageVersion Include="CloudL.Application" Version="$(CloudLVersion)" />
     <!-- 兼容元包（转发到上面四个包）；新项目不需要引用它。 -->
     <PackageVersion Include="CloudL.Core" Version="$(CloudLVersion)" />
+    <PackageVersion Include="CloudL.Time" Version="$(CloudLVersion)" />
     <PackageVersion Include="CloudL.EntityFrameworkCore" Version="$(CloudLVersion)" />
     <PackageVersion Include="CloudL.AspNetCore" Version="$(CloudLVersion)" />
     <PackageVersion Include="CloudL.AspNetCore.HttpClients" Version="$(CloudLVersion)" />

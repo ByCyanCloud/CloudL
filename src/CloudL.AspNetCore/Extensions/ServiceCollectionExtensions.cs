@@ -95,6 +95,7 @@ public static class ServiceCollectionExtensions
 
     /// <summary>
     /// 只注册并校验时间口径（<c>Time:Clock</c>），随后立即生效；不要求启用整套安全或 HTTP 服务。
+    /// <para>实现位于不依赖 ASP.NET Core 的 <c>CloudL.Time</c> 包；本方法作为兼容门面保留并直接委托。</para>
     /// </summary>
     /// <remarks>
     /// 非法口径在<strong>服务注册阶段</strong>就失败（早于宿主启动与第一次写入实体）。
@@ -108,37 +109,7 @@ public static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        // 时间口径：本框架不存储时区，库里就是墙上钟时间。
-        // Clock = Utc（默认）/ 固定偏移（如 +08:00，与服务器时区无关）/ Local（跟随服务器时区）。
-        // ⚠️ 选 Local 时必须把运行环境时区钉死（容器 TZ=Asia/Shanghai），否则不同环境会写出不同的墙上钟。
-        services.AddOptions<TimeOptions>()
-            .Bind(configuration.GetSection(TimeOptions.SectionName))
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-
-        var timeOptions = configuration.GetSection(TimeOptions.SectionName).Get<TimeOptions>() ?? new TimeOptions();
-        var validationResults = new List<ValidationResult>();
-
-        if (!Validator.TryValidateObject(
-                timeOptions,
-                new ValidationContext(timeOptions),
-                validationResults,
-                validateAllProperties: true))
-        {
-            var detail = string.Join(
-                "；",
-                validationResults
-                    .Select(result => result.ErrorMessage)
-                    .Where(message => !string.IsNullOrWhiteSpace(message)));
-
-            throw new InvalidOperationException($"{TimeOptions.SectionName} 配置无效：{detail}");
-        }
-
-        services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton<ICloudLClock>(serviceProvider =>
-            new CloudLClock(timeOptions, serviceProvider.GetRequiredService<TimeProvider>()));
-
-        return services;
+        return CloudL.Time.TimeServiceCollectionExtensions.AddCloudLTime(services, configuration);
     }
 
     /// <summary>

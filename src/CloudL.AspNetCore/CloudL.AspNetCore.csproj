@@ -30,6 +30,7 @@
     <ProjectReference Include="..\CloudL.AspNetCore.HttpClients\CloudL.AspNetCore.HttpClients.csproj" />
     <ProjectReference Include="..\CloudL.AspNetCore.Logging\CloudL.AspNetCore.Logging.csproj" />
     <ProjectReference Include="..\CloudL.AspNetCore.Security\CloudL.AspNetCore.Security.csproj" />
+    <ProjectReference Include="..\CloudL.Time\CloudL.Time.csproj" />
   </ItemGroup>
 
   <!--

@@ -111,6 +111,24 @@ public class WebRegistrationTests
     }
 
     [Fact]
+    public void TimeSplitPackage_Standalone_ShouldResolveConfiguredClock()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Time:Clock"] = "+08:00" })
+            .Build();
+        var services = new ServiceCollection();
+        services.AddSingleton<TimeProvider>(
+            new ClockInjectionTests.FixedUtcTimeProvider(
+                new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)));
+        CloudL.Time.TimeServiceCollectionExtensions.AddCloudLTime(services, configuration);
+
+        using var provider = services.BuildServiceProvider();
+        var clock = provider.GetRequiredService<CloudL.Domain.Shared.Time.ICloudLClock>();
+
+        Assert.Equal(new DateTime(2026, 1, 1, 8, 0, 0), clock.Now());
+    }
+
+    [Fact]
     public void AddCloudLJwtAuthentication_Standalone_ShouldResolveTokenServiceWithItsOwnTimeProvider()
     {
         var configuration = new ConfigurationBuilder()

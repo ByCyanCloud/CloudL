@@ -92,6 +92,9 @@
   `CurrentUser`、`JwtTokenService`、`Pbkdf2PasswordHasher`、`InMemoryLoginAttemptGuard`、`InMemoryRefreshTokenStore`
   与 `AddCloudLAccountSecurity` 的实现移到新包；原类型通过类型转发保留旧命名空间，主包旧入口保留并委托。
   JWT Bearer 认证注册因依赖统一认证失败响应，继续留在 `CloudL.AspNetCore` 主包。
+- **新增不依赖 ASP.NET Core 的 `CloudL.Time` 包**：把 `AddCloudLTime` 的配置绑定、`Time:Clock` 校验与
+  `ICloudLClock`/`TimeProvider` 注册实现移入新包；`CloudL.AspNetCore` 旧扩展门面保留并委托，行为不变。
+  `TimeOptions` / `ICloudLClock` / `CloudLClock` 等类型位置不变（仍在 `CloudL.Domain.Shared`）。
 
 ### 修复
 
@@ -146,7 +149,7 @@
   `CloudL.Core` 的类型转发解析到新程序集（需正常通过 NuGet 还原到新包）。程序集中不含真实类型是预期行为。
   若代码用 `Assembly.GetName().Name == "CloudL.Core"`、按程序集名扫描 `IRegister`/处理器/控制器，请改为扫描对应的新程序集或入口程序集。
   新模板的 csproj 是最小依赖示例；升级旧项目时建议运行 `compare-template.ps1` 后按需采纳（不强制）。
-- 新拆出的分包（`Domain.Shared` / `Domain` / `Application.Contracts` / `Application` / `AspNetCore.HttpClients` / `AspNetCore.Logging` / `AspNetCore.Security`）是首次发布，
+- 新拆出的分包（`Domain.Shared` / `Domain` / `Application.Contracts` / `Application` / `CloudL.Time` / `AspNetCore.HttpClients` / `AspNetCore.Logging` / `AspNetCore.Security`）是首次发布，
   尚未设置 ApiCompat 基线；首次发布后应为其补上 `PackageValidationBaselineVersion` 并启用包校验。
   `CloudL.Core` 仍按旧基线校验类型转发兼容性；EF/AspNetCore/SqlSugar 等既有包因基线 0.7.2 的旧依赖引用解析不完整，
   发布前仍需把基线更新为当前已发布版本后再复核一次。
@@ -158,6 +161,8 @@
 - `CloudL.AspNetCore.Security` 为增量拆包：不改变旧项目行为；只引用新包的宿主可使用
   `CloudL.AspNetCore.Security.Extensions` 下的账户安全入口。安全选项与实现类（例如 `JwtTokenService`、`Pbkdf2PasswordHasher`）
   的程序集名由 `CloudL.AspNetCore` 变为 `CloudL.AspNetCore.Security`。
+- `CloudL.Time` 是新增独立入口：旧 `CloudL.AspNetCore.Extensions` 下的 `AddCloudLTime` 仍可用且委托到新包；
+  非 ASP.NET 宿主可直接引用 `CloudL.Time` 并使用 `CloudL.Time.TimeServiceCollectionExtensions.AddCloudLTime(...)`。
 - 仓储 `GetPagedAsync` 的非法分页参数现在由框架先抛 `ArgumentOutOfRangeException`；模板服务层原本就会 clamp，
   正常请求不受影响，直接以编程方式调用仓储的代码需遵守 `pageIndex >= 1`、`1 <= pageSize <= 100`。
 

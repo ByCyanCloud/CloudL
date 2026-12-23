@@ -102,6 +102,7 @@ $projects = @(
     'src/CloudL.Application.Contracts/CloudL.Application.Contracts.csproj',
     'src/CloudL.Application/CloudL.Application.csproj',
     'src/CloudL.Core/CloudL.Core.csproj',
+    'src/CloudL.Time/CloudL.Time.csproj',
     'src/CloudL.AspNetCore.HttpClients/CloudL.AspNetCore.HttpClients.csproj',
     'src/CloudL.AspNetCore.Logging/CloudL.AspNetCore.Logging.csproj',
     'src/CloudL.AspNetCore.Security/CloudL.AspNetCore.Security.csproj',

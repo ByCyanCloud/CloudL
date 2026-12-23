@@ -20,4 +20,10 @@ public class CoreSplitTests
         Assert.Equal("CloudL.Application.Contracts", typeof(ICurrentUser).Assembly.GetName().Name);
         Assert.Equal("CloudL.Application", typeof(ApplicationModule).Assembly.GetName().Name);
     }
+
+    [Fact]
+    public void TimeRegistration_ShouldResolveToDedicatedAssembly()
+    {
+        Assert.Equal("CloudL.Time", typeof(CloudL.Time.TimeServiceCollectionExtensions).Assembly.GetName().Name);
+    }
 }
