@@ -42,7 +42,7 @@
 `CloudL.AspNetCore.Logging` 同理承载敏感日志策略/脱敏器、请求日志与 `AddCloudLSensitiveDataLogging` 实现，旧扩展入口保留；
 单独使用日志能力时可只引用 Logging 包（使用 `CloudL.AspNetCore.Logging.Extensions` 命名空间下的入口）。
 `CloudL.AspNetCore.Security` 承载安全选项/实现（JWT 选项与令牌服务、CurrentUser、密码哈希、Refresh Token 存储、登录保护）与
-`AddCloudLAccountSecurity`；JWT Bearer 认证注册依赖统一失败响应，暂留在 `CloudL.AspNetCore` 主包。
+`AddCloudLAccountSecurity`、`AddCloudLJwtAuthentication`（认证失败响应通过 Web 包写出，沿用统一 ApiResponse）。
 `CloudL.Time` 是不依赖 ASP.NET Core 的独立时间注册包（`AddCloudLTime`），主包的旧扩展门面保留并委托；
 `TimeOptions` / `ICloudLClock` / `CloudLClock` 类型仍在 `CloudL.Domain.Shared`。
 `CloudL.AspNetCore.Web` 承载统一响应/异常映射/验证/JSON/MVC/CORS/限流/Swagger 与对应类型；其新入口在
@@ -154,7 +154,7 @@
 
 - 🔒 数据库约定与配置键 → 只在 major 动，且必须写迁移说明；
 - ⛔ 公开类型/成员/接口 → 由 ApiCompat 拦，破了就要在抑制文件里登记**理由**；
-- 行为契约 → 先改框架测试（256 个用例：252 通过 + 4 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
+- 行为契约 → 先改框架测试（257 个用例：253 通过 + 4 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
 - 模板生成的文件 → 改动要能被第 4 步的比对脚本发现（保持文件路径稳定，别随意重命名）；
 - 框架与模板**共同引用**的第三方包（如 `Serilog.AspNetCore`）→ 两边必须同步升级。
 

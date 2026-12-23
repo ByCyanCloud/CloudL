@@ -23,6 +23,8 @@
   <ItemGroup>
     <ProjectReference Include="..\CloudL.Domain.Shared\CloudL.Domain.Shared.csproj" />
     <ProjectReference Include="..\CloudL.Application.Contracts\CloudL.Application.Contracts.csproj" />
+    <ProjectReference Include="..\CloudL.AspNetCore.Logging\CloudL.AspNetCore.Logging.csproj" />
+    <ProjectReference Include="..\CloudL.AspNetCore.Web\CloudL.AspNetCore.Web.csproj" />
   </ItemGroup>
 
 </Project>

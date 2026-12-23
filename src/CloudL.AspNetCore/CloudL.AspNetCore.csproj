@@ -19,8 +19,6 @@
     Microsoft.AspNetCore.App 共享框架中，无需（也不应）再显式引用，否则会产生 NU1510。
   -->
   <ItemGroup>
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
-    <PackageReference Include="Microsoft.Bcl.Cryptography" />
   </ItemGroup>
 
   <ItemGroup>

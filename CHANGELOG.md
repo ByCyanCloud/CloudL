@@ -91,7 +91,10 @@
 - **从 `CloudL.AspNetCore` 拆出 `CloudL.AspNetCore.Security`**：把 `JwtOptions`、`LoginProtectionOptions`、`PasswordHasherOptions`、
   `CurrentUser`、`JwtTokenService`、`Pbkdf2PasswordHasher`、`InMemoryLoginAttemptGuard`、`InMemoryRefreshTokenStore`
   与 `AddCloudLAccountSecurity` 的实现移到新包；原类型通过类型转发保留旧命名空间，主包旧入口保留并委托。
-  JWT Bearer 认证注册因依赖统一认证失败响应，继续留在 `CloudL.AspNetCore` 主包。
+  后续又把 `AddCloudLJwtAuthentication`（含 401/403 统一响应）实现迁入 Security 包，主包旧入口继续保留并委托。
+- **Security 包承接 JWT Bearer 注册实现**：两个 `AddCloudLJwtAuthentication` 重载及认证失败响应日志/统一响应写出从
+  `CloudL.AspNetCore` 移入 `CloudL.AspNetCore.Security`；Security 增加对 Web/Logging 拆分包的项目依赖，主包移除
+  `Microsoft.AspNetCore.Authentication.JwtBearer` 与 `Microsoft.Bcl.Cryptography` 的直接包引用（由 Security 传递）。
 - **新增不依赖 ASP.NET Core 的 `CloudL.Time` 包**：把 `AddCloudLTime` 的配置绑定、`Time:Clock` 校验与
   `ICloudLClock`/`TimeProvider` 注册实现移入新包；`CloudL.AspNetCore` 旧扩展门面保留并委托，行为不变。
   `TimeOptions` / `ICloudLClock` / `CloudLClock` 等类型位置不变（仍在 `CloudL.Domain.Shared`）。
@@ -165,6 +168,8 @@
 - `CloudL.AspNetCore.Security` 为增量拆包：不改变旧项目行为；只引用新包的宿主可使用
   `CloudL.AspNetCore.Security.Extensions` 下的账户安全入口。安全选项与实现类（例如 `JwtTokenService`、`Pbkdf2PasswordHasher`）
   的程序集名由 `CloudL.AspNetCore` 变为 `CloudL.AspNetCore.Security`。
+- `CloudL.AspNetCore.Security` 现在同时提供 `AddCloudLJwtAuthentication`（含统一 401/403 响应）；继续使用
+  `CloudL.AspNetCore.Extensions` 旧扩展的代码无需改动。只引用 Security 包的宿主需同时还原其 Web/Logging 依赖。
 - `CloudL.Time` 是新增独立入口：旧 `CloudL.AspNetCore.Extensions` 下的 `AddCloudLTime` 仍可用且委托到新包；
   非 ASP.NET 宿主可直接引用 `CloudL.Time` 并使用 `CloudL.Time.TimeServiceCollectionExtensions.AddCloudLTime(...)`。
 - `CloudL.AspNetCore.Web` 是增量拆包：继续引用 `CloudL.AspNetCore` 的项目行为不变；只引用 Web 包的宿主使用

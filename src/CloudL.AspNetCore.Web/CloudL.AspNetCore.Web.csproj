@@ -30,6 +30,7 @@
   -->
   <ItemGroup>
     <InternalsVisibleTo Include="CloudL.AspNetCore" />
+    <InternalsVisibleTo Include="CloudL.AspNetCore.Security" />
     <InternalsVisibleTo Include="CloudL.IntegrationTests" />
   </ItemGroup>
 

@@ -163,6 +163,29 @@ public class WebRegistrationTests
     }
 
     [Fact]
+    public void SecuritySplitPackage_Standalone_ShouldRegisterJwtAuthentication()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Jwt:SecretKey"] = new string('s', 48),
+                ["Jwt:Issuer"] = "security-split-test",
+                ["Jwt:Audience"] = "security-split-test"
+            })
+            .Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        CloudL.AspNetCore.Security.Extensions.SecurityServiceCollectionExtensions
+            .AddCloudLJwtAuthentication(services, configuration);
+
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<IJwtTokenService>());
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<ICurrentUser>());
+    }
+
+    [Fact]
     public async Task AddCloudLControllers_WithoutJwtOrUmbrella_ShouldStillReturnUnifiedValidationResponse()
     {
         using var host = await new HostBuilder()
