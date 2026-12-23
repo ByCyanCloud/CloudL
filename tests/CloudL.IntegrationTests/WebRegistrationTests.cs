@@ -81,6 +81,19 @@ public class WebRegistrationTests
     }
 
     [Fact]
+    public void LoggingSplitPackage_Standalone_ShouldRegisterPolicy()
+    {
+        var services = new ServiceCollection();
+        CloudL.AspNetCore.Logging.Extensions.LoggingServiceCollectionExtensions.AddCloudLSensitiveDataLogging(
+            services,
+            new ConfigurationBuilder().Build());
+
+        using var provider = services.BuildServiceProvider();
+
+        Assert.NotNull(provider.GetRequiredService<CloudL.AspNetCore.Logging.ISensitiveDataLogPolicy>());
+    }
+
+    [Fact]
     public void AddCloudLJwtAuthentication_Standalone_ShouldResolveTokenServiceWithItsOwnTimeProvider()
     {
         var configuration = new ConfigurationBuilder()

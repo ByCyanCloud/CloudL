@@ -67,6 +67,7 @@ public static class ServiceCollectionExtensions
     /// <summary>
     /// 只注册日志敏感信息策略（<c>Logging:RevealSensitiveDataInLogs</c> 与
     /// <see cref="ISensitiveDataLogPolicy"/>），供单独使用验证过滤器、异常中间件等场景按需组合。
+    /// <para>实现位于 <c>CloudL.AspNetCore.Logging</c> 拆分包；本方法作为兼容门面保留并直接委托。</para>
     /// </summary>
     public static IServiceCollection AddCloudLSensitiveDataLogging(
         this IServiceCollection services,
@@ -75,14 +76,8 @@ public static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        // 日志敏感信息开关：Logging:RevealSensitiveDataInLogs，默认 true（明文）。
-        // 只用 IOptions（启动期定型）—— 装配阶段（如 UseCloudLRequestLogging）会解析一次并捕获这个单例。
-        services.AddOptions<SensitiveDataLoggingOptions>()
-            .Bind(configuration.GetSection(SensitiveDataLoggingOptions.SectionName));
-
-        services.TryAddSingleton<ISensitiveDataLogPolicy, SensitiveDataLogPolicy>();
-
-        return services;
+        return CloudL.AspNetCore.Logging.Extensions.LoggingServiceCollectionExtensions
+            .AddCloudLSensitiveDataLogging(services, configuration);
     }
 
     /// <summary>

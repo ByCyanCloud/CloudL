@@ -35,6 +35,7 @@
     <PackageVersion Include="CloudL.EntityFrameworkCore" Version="$(CloudLVersion)" />
     <PackageVersion Include="CloudL.AspNetCore" Version="$(CloudLVersion)" />
     <PackageVersion Include="CloudL.AspNetCore.HttpClients" Version="$(CloudLVersion)" />
+    <PackageVersion Include="CloudL.AspNetCore.Logging" Version="$(CloudLVersion)" />
 
     <!-- 数据库提供程序：项目实际引用哪一个，见 TemplateProject.EntityFrameworkCore.csproj -->
     <PackageVersion Include="CloudL.EntityFrameworkCore.PostgreSql" Version="$(CloudLVersion)" />

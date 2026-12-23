@@ -22,7 +22,7 @@ public sealed class SensitiveDataLogPolicy : ISensitiveDataLogPolicy
     /// <para><strong>为什么可以是一个静态属性</strong>：它是<strong>不可变单例</strong> —— 构造完成后只有一个
     /// <c>readonly bool</c>，没有任何写入口，也不随请求/配置变化，因此不存在"隐藏的全局可变状态"与竞态
     /// （CLR 保证静态初始化只执行一次）。</para>
-    /// <para>存在的唯一理由：<see cref="CloudL.AspNetCore.HttpApi.Filters.ValidationFilter"/> 与
+    /// <para>存在的唯一理由：<c>CloudL.AspNetCore.HttpApi.Filters.ValidationFilter</c> 与
     /// <c>ExceptionHandlingMiddleware</c> 为了<strong>二进制兼容</strong>保留了不接收策略的旧公开构造
     /// （已发布包的调用方仍然能编译/运行），手工走那两个构造时用本默认值 ——
     /// 与"不配置该键即明文"的契约保持一致。DI 激活时走的是带策略的构造，不经过这里。</para>

@@ -22,13 +22,13 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Swashbuckle.AspNetCore" />
-    <PackageReference Include="Serilog.AspNetCore" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\CloudL.Domain.Shared\CloudL.Domain.Shared.csproj" />
     <ProjectReference Include="..\CloudL.Application.Contracts\CloudL.Application.Contracts.csproj" />
     <ProjectReference Include="..\CloudL.AspNetCore.HttpClients\CloudL.AspNetCore.HttpClients.csproj" />
+    <ProjectReference Include="..\CloudL.AspNetCore.Logging\CloudL.AspNetCore.Logging.csproj" />
   </ItemGroup>
 
   <!--

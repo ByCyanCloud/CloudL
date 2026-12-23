@@ -1,5 +1,6 @@
 using CloudL.AspNetCore.Configuration;
 using CloudL.AspNetCore.Infrastructure.Services;
+using CloudL.AspNetCore.Logging;
 using Xunit;
 
 namespace CloudL.UnitTests;
@@ -12,5 +13,14 @@ public class AspNetCoreSplitTests
     {
         Assert.Equal("CloudL.AspNetCore.HttpClients", typeof(HttpClientEntryOptions).Assembly.GetName().Name);
         Assert.Equal("CloudL.AspNetCore.HttpClients", typeof(HttpClientService).Assembly.GetName().Name);
+    }
+
+    [Fact]
+    public void LoggingTypes_ShouldResolveToDedicatedAssembly()
+    {
+        Assert.Equal("CloudL.AspNetCore.Logging", typeof(SensitiveDataLoggingOptions).Assembly.GetName().Name);
+        Assert.Equal("CloudL.AspNetCore.Logging", typeof(ISensitiveDataLogPolicy).Assembly.GetName().Name);
+        Assert.Equal("CloudL.AspNetCore.Logging", typeof(SensitiveDataLogPolicy).Assembly.GetName().Name);
+        Assert.Equal("CloudL.AspNetCore.Logging", typeof(SensitiveDataRedactor).Assembly.GetName().Name);
     }
 }
