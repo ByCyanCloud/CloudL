@@ -237,6 +237,9 @@ await _unitOfWork.ExecuteInTransactionAsync(async ct =>
   处理器里的新写入属于新事务，其事件会立即分发。
 - **代价（务必知晓）**：领域事件处理器在**事务提交之后**运行，因此处理器里的写操作属于新事务，不随主事务回滚。
   需要与主事务同生共死的工作，请直接写在主操作里，而不是放进事件处理器。
+- 默认任一处理器抛异常会立即中止并向上抛出；需要让其余处理器继续执行时，可把自己的
+  `DomainEventDispatchOptions { ContinueOnHandlerException = true }` 单例注册进 DI，全部执行完后再统一抛
+  `AggregateException`（取消令牌触发的中止始终立即抛出）。
 - 需要跨进程最终一致（发消息、发通知）时，仍建议在业务侧引入 Outbox 模式。
 
 ## 公开 API 兼容性守卫

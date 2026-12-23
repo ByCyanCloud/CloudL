@@ -164,4 +164,29 @@ public class TimeOptionsTests
             new DateTime(2026, 1, 1, 8, 0, 0),
             new TimeOptions { Clock = "+08:00" }.Now(clock));
     }
+
+    [Fact]
+    public void CloudLClock_LocalClock_ShouldUseInjectedTimeProvidersLocalTimeZone()
+    {
+        var zone = TimeZoneInfo.CreateCustomTimeZone(
+            "TestUTC+8",
+            TimeSpan.FromHours(8),
+            "TestUTC+8",
+            "TestUTC+8");
+        var timeProvider = new FixedZoneTimeProvider(
+            new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
+            zone);
+        var clock = new CloudLClock(new TimeOptions { Clock = "Local" }, timeProvider);
+
+        Assert.Equal(new DateTime(2026, 1, 1, 8, 0, 0), clock.Now());
+        Assert.Equal(clock.Now(), clock.ToWallClock(timeProvider.GetUtcNow()));
+        Assert.Equal(DateTimeKind.Unspecified, clock.ToWallClock(timeProvider.GetUtcNow()).Kind);
+    }
+
+    private sealed class FixedZoneTimeProvider(DateTimeOffset utcNow, TimeZoneInfo localTimeZone) : TimeProvider
+    {
+        public override TimeZoneInfo LocalTimeZone => localTimeZone;
+
+        public override DateTimeOffset GetUtcNow() => utcNow;
+    }
 }

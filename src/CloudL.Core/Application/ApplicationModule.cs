@@ -30,6 +30,7 @@ public static class ApplicationModule
 
         MapsterFrameworkConfig.Configure(mappingAssemblies);
 
+        services.TryAddSingleton(new DomainEventDispatchOptions());
         services.TryAddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
 
         return services;
@@ -49,6 +50,7 @@ public static class ApplicationModule
 
         var mappingConfig = MapsterFrameworkConfig.CreateConfig(mappingAssemblies);
         services.TryAddSingleton<ICloudLMapper>(_ => new CloudLMapper(mappingConfig));
+        services.TryAddSingleton(new DomainEventDispatchOptions());
         services.TryAddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
 
         return services;

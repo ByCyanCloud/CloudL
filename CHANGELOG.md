@@ -63,6 +63,11 @@
   继续承接默认 `IRepository<,>` / `IUnitOfWork`；后续 Context 新增
   `IContextRepository<TContext,TEntity,TKey>` / `IContextUnitOfWork<TContext>` 访问，事务与事件边界按 Context 隔离。
   同一 `TContext` 重复注册仍抛清晰异常；SqlSugar 仍只支持单 Context。
+- **领域事件处理器失败策略可配置**：新增 `DomainEventDispatchOptions.ContinueOnHandlerException`（默认 `false`，保持
+  任一处理器异常即中止并原样抛出的旧行为）；设为 `true` 时记录每个失败、继续执行其余处理器并在最后统一抛
+  `AggregateException`（取消令牌触发的中止始终立即抛出）。
+- **注入时钟的 Local 口径换算与 `TimeProvider.LocalTimeZone` 对齐**：`CloudLClock.ToWallClock` 使用注入
+  `TimeProvider` 的本地时区，而非进程本地时区，使假时钟的 `Now()` 与墙上钟换算一致。
 
 ### 修复
 

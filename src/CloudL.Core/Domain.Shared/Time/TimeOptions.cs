@@ -64,13 +64,24 @@ public sealed class TimeOptions : IValidatableObject
     }
 
     /// <summary>把带偏移的时间换算成本口径的墙上钟时间。</summary>
-    public DateTime ToWallClock(DateTimeOffset value)
+    public DateTime ToWallClock(DateTimeOffset value) => ToWallClock(value, TimeProvider.System);
+
+    /// <summary>
+    /// 按指定 <see cref="TimeProvider"/> 的本地时区换算 <c>Local</c> 口径的墙上钟时间。
+    /// </summary>
+    public DateTime ToWallClock(DateTimeOffset value, TimeProvider timeProvider)
     {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+
         if (IsUtc(Clock))
             return DateTime.SpecifyKind(value.UtcDateTime, DateTimeKind.Unspecified);
 
         if (IsLocal(Clock))
-            return DateTime.SpecifyKind(value.LocalDateTime, DateTimeKind.Unspecified);
+        {
+            return DateTime.SpecifyKind(
+                TimeZoneInfo.ConvertTime(value, timeProvider.LocalTimeZone).DateTime,
+                DateTimeKind.Unspecified);
+        }
 
         return DateTime.SpecifyKind(value.UtcDateTime + ParseOffset(Clock), DateTimeKind.Unspecified);
     }
@@ -178,13 +189,17 @@ public sealed class CloudLClock : ICloudLClock
     public DateTime Now() => _options.Now(_timeProvider);
 
     /// <inheritdoc />
-    public DateTime ToWallClock(DateTimeOffset value) => _options.ToWallClock(value);
+    public DateTime ToWallClock(DateTimeOffset value) => _options.ToWallClock(value, _timeProvider);
 
     /// <inheritdoc />
-    public DateTime ToWallClock(DateTime value) => _options.ToWallClock(value);
+    public DateTime ToWallClock(DateTime value) => value.Kind switch
+    {
+        DateTimeKind.Unspecified => value,
+        _ => ToWallClock(new DateTimeOffset(value))
+    };
 
     /// <inheritdoc />
-    public DateTime? ToWallClock(DateTime? value) => _options.ToWallClock(value);
+    public DateTime? ToWallClock(DateTime? value) => value.HasValue ? ToWallClock(value.Value) : null;
 }
 
 /// <summary>

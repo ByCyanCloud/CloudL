@@ -57,6 +57,49 @@ public class DomainEventDispatcherTests
         Assert.Equal(0, otherHandler.CallCount);
     }
 
+    [Fact]
+    public async Task DispatchAsync_WhenContinueOnHandlerExceptionTrue_ShouldRunRemainingAndAggregate()
+    {
+        var throwingHandler = new ThrowingTestEventHandler();
+        var followingHandler = new TestEventHandler();
+        var options = new DomainEventDispatchOptions { ContinueOnHandlerException = true };
+        await using var provider = BuildProvider(services =>
+        {
+            services.AddSingleton(options);
+            services.AddSingleton<IDomainEventHandler<TestEvent>>(throwingHandler);
+            services.AddSingleton<IDomainEventHandler<TestEvent>>(followingHandler);
+            services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
+        });
+        var dispatcher = provider.GetRequiredService<IDomainEventDispatcher>();
+
+        var exception = await Assert.ThrowsAsync<AggregateException>(
+            () => dispatcher.DispatchAsync([new TestEvent(DateTimeOffset.UtcNow)]));
+
+        Assert.Single(exception.InnerExceptions);
+        Assert.IsType<InvalidOperationException>(exception.InnerExceptions[0]);
+        Assert.Equal(1, throwingHandler.CallCount);
+        Assert.Equal(1, followingHandler.CallCount);
+    }
+
+    [Fact]
+    public async Task DispatchAsync_ByDefault_ShouldStopAtFirstHandlerException()
+    {
+        var throwingHandler = new ThrowingTestEventHandler();
+        var followingHandler = new TestEventHandler();
+        await using var provider = BuildProvider(services =>
+        {
+            services.AddSingleton<IDomainEventHandler<TestEvent>>(throwingHandler);
+            services.AddSingleton<IDomainEventHandler<TestEvent>>(followingHandler);
+        });
+        var dispatcher = CreateDispatcher(provider);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => dispatcher.DispatchAsync([new TestEvent(DateTimeOffset.UtcNow)]));
+
+        Assert.Equal(1, throwingHandler.CallCount);
+        Assert.Equal(0, followingHandler.CallCount);
+    }
+
     private static ServiceProvider BuildProvider(Action<IServiceCollection>? configure = null)
     {
         var services = new ServiceCollection();
@@ -94,6 +137,17 @@ public class DomainEventDispatcherTests
         {
             CallCount++;
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class ThrowingTestEventHandler : IDomainEventHandler<TestEvent>
+    {
+        public int CallCount { get; private set; }
+
+        public Task HandleAsync(TestEvent domainEvent, CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            return Task.FromException(new InvalidOperationException("handler boom"));
         }
     }
 }
