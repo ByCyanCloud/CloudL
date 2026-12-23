@@ -8,7 +8,6 @@
     <Title>CloudL Domain</Title>
     <Description>CloudL 领域层：实体与值对象基类、领域事件契约、通用仓储与工作单元契约。</Description>
     <PackageTags>ddd;domain;entities;framework;cloudl</PackageTags>
-    <EnablePackageValidation>false</EnablePackageValidation>
   </PropertyGroup>
 
   <ItemGroup>

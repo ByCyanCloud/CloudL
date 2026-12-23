@@ -8,7 +8,6 @@
     <Title>CloudL AspNetCore HttpClients</Title>
     <Description>CloudL 第三方 HTTP 客户端封装：基于 IHttpClientFactory 的具名客户端、配置绑定与 IHttpClientService 默认实现。</Description>
     <PackageTags>ddd;httpclient;aspnetcore;framework;cloudl</PackageTags>
-    <EnablePackageValidation>false</EnablePackageValidation>
   </PropertyGroup>
 
   <ItemGroup>

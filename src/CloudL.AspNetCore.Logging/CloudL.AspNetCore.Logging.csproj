@@ -8,7 +8,6 @@
     <Title>CloudL AspNetCore Logging</Title>
     <Description>CloudL 请求日志与敏感数据脱敏：ISensitiveDataLogPolicy、SensitiveDataLogPolicy、SensitiveDataRedactor、请求日志中间件与注册入口。</Description>
     <PackageTags>ddd;logging;serilog;redaction;aspnetcore;framework;cloudl</PackageTags>
-    <EnablePackageValidation>false</EnablePackageValidation>
   </PropertyGroup>
 
   <ItemGroup>

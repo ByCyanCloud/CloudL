@@ -8,7 +8,6 @@
     <Title>CloudL Application Contracts</Title>
     <Description>CloudL 应用层契约：分页 DTO、当前用户/令牌/密码哈希/Refresh Token/登录保护等端口接口。</Description>
     <PackageTags>ddd;application;contracts;framework;cloudl</PackageTags>
-    <EnablePackageValidation>false</EnablePackageValidation>
   </PropertyGroup>
 
   <ItemGroup>

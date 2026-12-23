@@ -9,13 +9,6 @@
     <Description>CloudL DDD 框架的达梦（DM）数据库提供程序：为 DbContextOptionsBuilder 提供 UseCloudLDm。⚠️ 依赖的是达梦官方 EF Core 9 版提供程序（DM.Microsoft.EntityFrameworkCore 9.0.0.x），而框架本体使用 EF Core 10；该组合尚未在真实达梦实例上验证，请先在测试库确认再上生产。官方发布 EF Core 10 版后应立即升级本包依赖。</Description>
     <PackageTags>ddd;entity-framework-core;dm;dameng;framework;cloudl</PackageTags>
 
-    <!--
-      本包是新增的，0.3.0 基线里不存在 CloudL.EntityFrameworkCore.Dm，因此不能继承全局基线校验
-      （否则还原时会找 CloudL.EntityFrameworkCore.Dm 0.3.0 而报 NU1101）。
-      ⚠️ 待办：当本机/镜像能够解析 CloudL.<包名> 0.6.1 之后，把下面这行改为
-      <PackageValidationBaselineVersion>0.6.1</PackageValidationBaselineVersion>。
-    -->
-    <PackageValidationBaselineVersion>0.7.2</PackageValidationBaselineVersion>
   </PropertyGroup>
 
   <ItemGroup>

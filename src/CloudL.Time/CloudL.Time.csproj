@@ -8,7 +8,6 @@
     <Title>CloudL Time</Title>
     <Description>CloudL 时间口径的 DI 注册入口：读取并校验 Time:Clock，向容器注册 ICloudLClock 与 TimeProvider（不依赖 ASP.NET Core）。</Description>
     <PackageTags>ddd;time;clock;dependency-injection;framework;cloudl</PackageTags>
-    <EnablePackageValidation>false</EnablePackageValidation>
   </PropertyGroup>
 
   <ItemGroup>

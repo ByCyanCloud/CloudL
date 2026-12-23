@@ -8,12 +8,6 @@
     <Title>CloudL SqlSugar</Title>
     <Description>CloudL DDD 框架的 SqlSugar 持久化层（与数据库无关）：仓储实现、工作单元与审计字段填充，可用 SqlSugar 支持的各类数据库（含达梦等国产数据库）。它与 CloudL.EntityFrameworkCore 是**并列的二选一**：同一个项目只允许启用一套 ORM（同时注册会在启动时直接失败），规则见 CONTRACT.md。</Description>
     <PackageTags>ddd;sqlsugar;dameng;dm;framework;cloudl</PackageTags>
-    <!--
-      新包首次发布前没有历史版本可作基线（全局基线 0.3.0 里还没有 CloudL.SqlSugar），
-      ⚠️ 待办：当本机/镜像能够解析 CloudL.<包名> 0.6.1 之后，把下面这行改为
-      <PackageValidationBaselineVersion>0.6.1</PackageValidationBaselineVersion>。
-    -->
-    <PackageValidationBaselineVersion>0.7.2</PackageValidationBaselineVersion>
   </PropertyGroup>
 
   <!--

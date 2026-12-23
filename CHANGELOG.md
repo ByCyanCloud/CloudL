@@ -159,10 +159,9 @@
   `CloudL.Core` 的类型转发解析到新程序集（需正常通过 NuGet 还原到新包）。程序集中不含真实类型是预期行为。
   若代码用 `Assembly.GetName().Name == "CloudL.Core"`、按程序集名扫描 `IRegister`/处理器/控制器，请改为扫描对应的新程序集或入口程序集。
   新模板的 csproj 是最小依赖示例；升级旧项目时建议运行 `compare-template.ps1` 后按需采纳（不强制）。
-- 新拆出的分包（`Domain.Shared` / `Domain` / `Application.Contracts` / `Application` / `CloudL.Time` / `AspNetCore.HttpClients` / `AspNetCore.Logging` / `AspNetCore.Security` / `AspNetCore.Web`）是首次发布，
-  尚未设置 ApiCompat 基线；首次发布后应为其补上 `PackageValidationBaselineVersion` 并启用包校验。
-  `CloudL.Core` 仍按旧基线校验类型转发兼容性；EF/AspNetCore/SqlSugar 等既有包因基线 0.7.2 的旧依赖引用解析不完整，
-  发布前仍需把基线更新为当前已发布版本后再复核一次。
+- 新拆出的分包（`Domain.Shared` / `Domain` / `Application.Contracts` / `Application` / `CloudL.Time` / `AspNetCore.HttpClients` / `AspNetCore.Logging` / `AspNetCore.Security` / `AspNetCore.Web`）于
+  `0.8.0` 首次发布；发布时暂未启用 ApiCompat 基线，发布成功后已统一开启包校验并将全局基线更新为 `0.8.0`。
+  各包发布前已按 `0.7.2` 旧基线完成类型转发/公开 API 兼容性校验。
 - `CloudL.AspNetCore.HttpClients` 是增量拆包：继续引用 `CloudL.AspNetCore` 的项目无需改代码或 csproj；只有主动改为只引用
   新包的宿主才需要改用 `CloudL.AspNetCore.HttpClients` 命名空间下的扩展入口。`typeof(HttpClientService).Assembly` 的
   程序集名由 `CloudL.AspNetCore` 变为 `CloudL.AspNetCore.HttpClients`（依赖程序集名的反射代码需检查）。

@@ -8,7 +8,6 @@
     <Title>CloudL Application</Title>
     <Description>CloudL 应用层基础设施：领域事件分发与失败策略、容器级对象映射（ICloudLMapper）。</Description>
     <PackageTags>ddd;application;events;mapping;framework;cloudl</PackageTags>
-    <EnablePackageValidation>false</EnablePackageValidation>
   </PropertyGroup>
 
   <ItemGroup>

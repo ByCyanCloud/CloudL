@@ -8,7 +8,6 @@
     <Title>CloudL AspNetCore Web</Title>
     <Description>CloudL Web 交付约定：统一 ApiResponse、异常映射中间件、验证过滤器、JSON 约定、MVC 注册、CORS、限流与 Swagger。</Description>
     <PackageTags>ddd;webapi;mvc;validation;swagger;aspnetcore;framework;cloudl</PackageTags>
-    <EnablePackageValidation>false</EnablePackageValidation>
   </PropertyGroup>
 
   <ItemGroup>

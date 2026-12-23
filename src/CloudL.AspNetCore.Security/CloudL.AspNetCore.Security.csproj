@@ -8,7 +8,6 @@
     <Title>CloudL AspNetCore Security</Title>
     <Description>CloudL 安全实现：JWT 令牌服务、当前用户、PBKDF2 密码哈希、Refresh Token 存储、登录失败保护及账户安全注册入口。</Description>
     <PackageTags>ddd;security;jwt;password;aspnetcore;framework;cloudl</PackageTags>
-    <EnablePackageValidation>false</EnablePackageValidation>
   </PropertyGroup>
 
   <ItemGroup>
