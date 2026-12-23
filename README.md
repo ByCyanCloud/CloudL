@@ -10,7 +10,7 @@
 
 | 包 | 内容 |
 |---|---|
-| `CloudL.Core` | 领域基类（`Entity<TKey>`/`AuditableEntity`/`ValueObject`）、共享内核（常量、异常）、应用契约（分页 DTO、服务接口）、领域事件分发、Mapster 全局约定 |
+| `CloudL.Core` | 领域基类（`Entity<TKey>`/`AuditableEntity`/`ValueObject`）、共享内核（常量、异常）、应用契约（分页 DTO、服务接口）、领域事件分发、容器级对象映射（`ICloudLMapper`）与 Mapster 兼容全局约定 |
 | `CloudL.EntityFrameworkCore` | 持久化核心（**与数据库无关**）：`FrameworkDbContext`（审计/乐观锁/领域事件）、`EfCoreRepository<,>`、`EfCoreUnitOfWork`（`ExecuteInTransactionAsync`）、实体配置基类、`AddCloudLEntityFrameworkCore<TContext>()`、`GetRequiredConnectionString()` |
 | `CloudL.EntityFrameworkCore.PostgreSql` | PostgreSQL 提供程序：`options.UseCloudLPostgreSql(connectionString)` |
 | `CloudL.EntityFrameworkCore.SqlServer` | SQL Server 提供程序：`options.UseCloudLSqlServer(connectionString)` |
@@ -165,6 +165,14 @@ dotnet package update CloudL.Core@0.1.0
 - 旧静态 `CloudLTime` 已标记 `[Obsolete]`，仅为旧代码源码兼容保留；**框架内部已不再读取或配置它**，计划在后续主版本移除。
   手工构造且未注入时钟的 EF Context / SqlSugar 仓储使用 `CloudLClock.Default`，不再读取 `CloudLTime.Configure(...)` 的结果。
   JWT 的 `iat` / `nbf` / `exp` 属于协议时间，使用注入的 UTC `TimeProvider`，不受业务 `Time:Clock` 影响。
+
+## 应用层对象映射
+
+- 新项目推荐调用 `AddCloudLApplication(typeof(UserMappingRegister).Assembly)`：它为本容器创建独立的 Mapster
+  `TypeAdapterConfig` 并注册 `ICloudLMapper`，不读写进程级 `TypeAdapterConfig.GlobalSettings`。
+  模板的 `UserService` 已改为注入 `ICloudLMapper` 并调用 `_mapper.Map<T>(source)`。
+- `AddCloudLCore(...)` + `.Adapt<T>()` 仍保留用于兼容旧项目，但它会写 Mapster 全局配置，同进程多宿主/并行测试会共享映射；
+  新代码请使用 `AddCloudLApplication`，并避免在同一应用里混用两套映射入口。
 
 ## 限流
 

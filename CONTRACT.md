@@ -28,7 +28,7 @@
 |---|---|
 | 领域建模 | `Entity<TKey>` / `AuditableEntity<TKey>` / `ValueObject` / `BaseEntity` / `IAuditable` / `IAggregateRoot` / `IDomainEvent` |
 | 持久化 | `IRepository<TEntity, TKey>` / `IUnitOfWork` / `PagedResult<T>` / 4 个实体配置基类 / `FrameworkDbContext`（仅继承） |
-| 应用层 | `CloudL.Application.Contracts.*`（分页 DTO、服务接口）/ Mapster 全局约定 |
+| 应用层 | `CloudL.Application.Contracts.*`（分页 DTO、服务接口）/ `ICloudLMapper`（`AddCloudLApplication` 注册，容器隔离）/ Mapster 全局约定（`AddCloudLCore` + `.Adapt` 旧路径） |
 | Web 层 | `BaseApiController` / `ApiResponse` / `ApiResponse<T>` / `ValidationFilter` / `IExceptionMapper`（用于扩展异常映射） |
 | 配置 | `TimeOptions` / `JwtOptions` / `CorsOptions` / `PasswordHasherOptions` / `RateLimitOptions` / `LoginProtectionOptions` / `SensitiveDataLoggingOptions` / `HttpClients` |
 | 装配入口 | `AddCloudLAspNetCore()`（全量）或 `AddCloudLControllers()` 等按需入口 / `AddCloudLEntityFrameworkCore<TContext>()` / `UseCloudL*()` 系列 / `UseCloudLPostgreSql()` 或 `UseCloudLSqlServer()` |
@@ -40,7 +40,7 @@
 
 ---
 
-## 3. 15 个接口的替换语义
+## 3. 16 个接口的替换语义
 
 | 接口 | 默认实现 | 替换方式 | 替换时的坑 |
 |---|---|---|---|
@@ -54,6 +54,7 @@
 | `IHttpClientService` | `HttpClientService` | 一般不需要替换 | 具名客户端定义在配置段 `HttpClients` 下 |
 | `IExceptionMapper` | `DefaultExceptionMapper` | 注册自定义单例实现（在默认注册之后调用或使用 DI 后注册者生效） | 返回的 `ExceptionMapping.Message` 会直接透传给调用方：自定义映射必须自行避免泄露内部异常信息；可回退 `DefaultExceptionMapper.Instance` |
 | `ICloudLClock` | `CloudLClock`（`TimeOptions` + `TimeProvider`） | 注册自定义实现（后注册者生效） | 持久化审计/墙上钟以及 JWT 协议时间都走 DI 时钟；实体构造时的 `CreatedAt` 占位值会在插入时被持久化时钟覆盖 |
+| `ICloudLMapper` | `CloudLMapper`（容器专属 `TypeAdapterConfig`） | 在 `AddCloudLApplication` 后注册自定义实现（或先注册再调用；`TryAdd`） | 只对注入的 `ICloudLMapper` 生效；直接 `.Adapt<T>()` 仍用 Mapster 全局配置，不受容器隔离保护 |
 | `IDomainEventDispatcher` | `DomainEventDispatcher` | 注册自定义分发器（如接入 Outbox/消息总线） | 分发时机由 `FrameworkDbContext` 决定（`SaveChanges` 提交后；事务内则事务提交后） |
 | `IDomainEventHandler<TEvent>` | 你的处理器 | `services.AddDomainEventHandler<TEvent, THandler>()` | 处理器抛异常会导致调用方收到失败响应；事务内事件在提交后才分发 |
 | `IDomainEvent` | 你的事件 | 直接实现 | 建议用 `record`；包含 `OccurredAt` |
@@ -136,7 +137,7 @@
 
 - 🔒 数据库约定与配置键 → 只在 major 动，且必须写迁移说明；
 - ⛔ 公开类型/成员/接口 → 由 ApiCompat 拦，破了就要在抑制文件里登记**理由**；
-- 行为契约 → 先改框架测试（239 个用例：235 通过 + 4 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
+- 行为契约 → 先改框架测试（240 个用例：236 通过 + 4 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
 - 模板生成的文件 → 改动要能被第 4 步的比对脚本发现（保持文件路径稳定，别随意重命名）；
 - 框架与模板**共同引用**的第三方包（如 `Serilog.AspNetCore`）→ 两边必须同步升级。
 

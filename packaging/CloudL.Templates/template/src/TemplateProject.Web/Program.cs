@@ -29,8 +29,8 @@ builder.Host.UseSerilog((context, services, configuration) => configuration
     .ReadFrom.Services(services)
     .Enrich.FromLogContext());
 
-// ---------- 框架：领域事件分发 + Mapster 全局约定 + 扫描业务映射 ----------
-builder.Services.AddCloudLCore(typeof(UserMappingRegister).Assembly);
+// ---------- 框架：领域事件分发 + 容器隔离的对象映射（不写 Mapster 全局配置） ----------
+builder.Services.AddCloudLApplication(typeof(UserMappingRegister).Assembly);
 
 // ---------- 框架：JWT / CORS / Swagger / 当前用户 / 密码哈希 / HTTP 客户端 ----------
 // 配置缺失或非法会在启动阶段直接报错（ValidateOnStart），不会拖到第一次请求

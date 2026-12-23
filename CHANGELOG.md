@@ -56,6 +56,9 @@
   `SqlSugarColumnConventions`，`SqlSugarModule` 只保留注册与客户端配置，便于单独维护。
 - **仓储分页边界由 EF 与 SqlSugar 共用同一校验**：新增内部 `PagingGuard`，`GetPagedAsync` 在访问数据库前拒绝
   `pageIndex < 1`、`pageSize < 1 / > 100` 以及 Skip 偏移量溢出，避免把错误参数交给 SQL 或产生 int 溢出。
+- **新增容器级对象映射入口**：`AddCloudLApplication(mappingAssemblies)` 为本容器创建独立 Mapster 配置并注册
+  `ICloudLMapper`（不读写 `TypeAdapterConfig.GlobalSettings`）；模板 `Program.cs` 与 `UserService` 已改用该入口。
+  `AddCloudLCore` 与 `.Adapt<T>()` 保留为兼容旧项目的全局路径。
 
 ### 修复
 
@@ -100,7 +103,10 @@
 - EF 提交后领域事件处理器抛错仍会向调用方抛出（此时数据已提交，这是既有的“提交后分发”代价），但不再导致事务自动重放。
 - SqlSugar 提交后领域事件处理器里的新写入现在属于独立新事务并立即分发其领域事件；不再滞留在旧事务的延迟队列中。
 - 模板文件是复制式升级：现有业务项目若执行 `compare-template.ps1` 同步模板，会拿到 `UserService` 的事务化写法与
-  新增的 `TimeProvider` 构造参数（DI 会自动注入，无需手工注册）；不运行脚本不影响 NuGet 包的现有 API。
+  新增的 `TimeProvider`、`ICloudLMapper` 构造参数，以及 `Program.cs` 从 `AddCloudLCore` 改为
+  `AddCloudLApplication`（均自动由 DI 解析，无需手工注册）；不运行脚本不影响 NuGet 包的现有 API。
+- `AddCloudLCore` + `.Adapt<T>()` 的行为不变，仍使用进程级 Mapster 全局配置；只有改用 `AddCloudLApplication`
+  并注入 `ICloudLMapper` 的新写法才获得容器隔离。多宿主/并行测试请迁移到新入口。
 - 仓储 `GetPagedAsync` 的非法分页参数现在由框架先抛 `ArgumentOutOfRangeException`；模板服务层原本就会 clamp，
   正常请求不受影响，直接以编程方式调用仓储的代码需遵守 `pageIndex >= 1`、`1 <= pageSize <= 100`。
 

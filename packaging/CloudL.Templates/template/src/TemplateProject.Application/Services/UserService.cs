@@ -1,9 +1,9 @@
 using CloudL.Application.Contracts.Dtos;
 using CloudL.Application.Contracts.IServices;
+using CloudL.Application.Mapping;
 using CloudL.Domain.Repositories;
 using CloudL.Domain.Shared.Constants;
 using CloudL.Domain.Shared.Exceptions;
-using Mapster;
 using Microsoft.Extensions.Logging;
 using TemplateProject.Application.Contracts.Dtos;
 using TemplateProject.Application.Contracts.IServices;
@@ -28,6 +28,7 @@ public class UserService : IUserService
     private readonly ILoginAttemptGuard _loginAttemptGuard;
     private readonly ILogger<UserService> _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly ICloudLMapper _mapper;
 
     public UserService(
         IUserRepository userRepository,
@@ -38,7 +39,8 @@ public class UserService : IUserService
         IRefreshTokenStore refreshTokenStore,
         ILoginAttemptGuard loginAttemptGuard,
         ILogger<UserService> logger,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        ICloudLMapper mapper)
     {
         _userRepository = userRepository;
         _roleRepository = roleRepository;
@@ -49,13 +51,14 @@ public class UserService : IUserService
         _loginAttemptGuard = loginAttemptGuard;
         _logger = logger;
         _timeProvider = timeProvider;
+        _mapper = mapper;
     }
 
     /// <inheritdoc />
     public async Task<UserDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         var user = await _userRepository.GetByIdWithRolesAsync(id, cancellationToken).ConfigureAwait(false);
-        return user?.Adapt<UserDto>();
+        return user is null ? null : _mapper.Map<UserDto>(user);
     }
 
     /// <inheritdoc />
@@ -76,7 +79,7 @@ public class UserService : IUserService
 
         return new PagedResponseDto<UserDto>
         {
-            Items = paged.Items.Adapt<List<UserDto>>(),
+            Items = paged.Items.Select(item => _mapper.Map<UserDto>(item)).ToList(),
             TotalCount = paged.TotalCount,
             PageIndex = paged.PageIndex,
             PageSize = paged.PageSize
@@ -289,7 +292,7 @@ public class UserService : IUserService
             AccessToken = accessToken,
             RefreshToken = refreshToken,
             ExpiresAt = now.AddHours(_jwtTokenService.AccessTokenExpirationHours),
-            User = user.Adapt<UserDto>()
+            User = _mapper.Map<UserDto>(user)
         };
     }
 
@@ -331,7 +334,7 @@ public class UserService : IUserService
         var reloaded = await _userRepository.GetByIdWithRolesAsync(userId, cancellationToken).ConfigureAwait(false)
             ?? throw new NotFoundException("用户不存在");
 
-        return reloaded.Adapt<UserDto>();
+        return _mapper.Map<UserDto>(reloaded);
     }
 
     private static (System.Linq.Expressions.Expression<Func<User, object>> OrderBy, bool Descending)
