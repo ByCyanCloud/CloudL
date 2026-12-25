@@ -1,4 +1,7 @@
-## [Unreleased]
+## [0.8.1] - 2026-12-25
+
+> 本版主要是 **模板增强**：框架运行时包（Core / EF Core / SqlSugar / AspNetCore / Time 等）的公开 API 与运行行为较
+> 0.8.0 **没有变化**，已有 0.8.0 项目无需升级运行时包；从更早版本升级请仍阅读下方 [0.8.0] 的迁移说明。
 
 ### 变更
 
@@ -13,7 +16,8 @@
 - 默认 `--orm ef` 的生成结果与旧模板保持同构（只多出供 SqlSugar 使用的 `[NotPersisted]` 标注与公共无参构造，不影响 EF 模型/迁移）。
 - SqlSugar 版模板的 `DbMigrator` 使用开发期 `CodeFirst.InitTables(...)` 初始化表结构；生产请改用版本化 SQL 脚本
   + `SqlSugarMigrationRunner`。已有项目无法通过升级包自动切换 ORM，需重新生成骨架或手工迁移持久化层。
-- 该模板选项属于 [Unreleased]（尚未发布的模板包）；使用 NuGet 上的已发布模板需等待模板包更新。
+- 该模板选项自 `CloudL.Templates 0.8.1` 起提供；使用旧版模板请先 `dotnet new uninstall CloudL.Templates`，
+  再 `dotnet new install CloudL.Templates::0.8.1`（或更新到更高版本）。
 
 ## [0.8.0] - 2026-12-23
 
