@@ -1,3 +1,5 @@
+using CloudL.Domain.Shared.Persistence;
+
 namespace TemplateProject.Domain.Entities;
 
 /// <summary>
@@ -13,13 +15,15 @@ public class UserRole
     public Guid RoleId { get; private set; }
 
     /// <summary>用户导航属性。</summary>
+    [NotPersisted]
     public User User { get; private set; } = null!;
 
     /// <summary>角色导航属性。</summary>
+    [NotPersisted]
     public Role Role { get; private set; } = null!;
 
-    /// <summary>EF Core 物化用。</summary>
-    private UserRole()
+    /// <summary>ORM 物化用。</summary>
+    public UserRole()
     {
     }
 

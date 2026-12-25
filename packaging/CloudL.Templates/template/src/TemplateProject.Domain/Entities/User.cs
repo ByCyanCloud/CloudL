@@ -1,5 +1,6 @@
 using CloudL.Domain.Aggregates;
 using CloudL.Domain.Entities;
+using CloudL.Domain.Shared.Persistence;
 using TemplateProject.Domain.Events;
 using TemplateProject.Domain.Shared.Enums;
 
@@ -34,15 +35,17 @@ public class User : AuditableEntity<Guid>, IAggregateRoot
     public string? OrganizationCode { get; private set; }
 
     /// <summary>用户-角色关联。</summary>
+    [NotPersisted]
     public ICollection<UserRole> UserRoles { get; private set; } = new List<UserRole>();
 
     /// <summary>角色编码列表（用于写入 JWT Claims）。</summary>
+    [NotPersisted]
     public IEnumerable<string> RoleCodes => UserRoles
         .Where(userRole => userRole.Role is not null)
         .Select(userRole => userRole.Role.Code);
 
-    /// <summary>EF Core 物化用。</summary>
-    private User()
+    /// <summary>ORM 物化用。</summary>
+    public User()
     {
     }
 

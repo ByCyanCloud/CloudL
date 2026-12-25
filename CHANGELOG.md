@@ -1,3 +1,20 @@
+## [Unreleased]
+
+### 变更
+
+- **`CloudL.Templates` 新增 `--orm` 选项**：默认 `ef` 仍生成 `TemplateProject.EntityFrameworkCore`；新增
+  `--orm sqlsugar` 生成 `TemplateProject.SqlSugar`（`AddProjectSqlSugar`、`UserRepository`、`SqlSugarHealthCheck`、
+  SqlSugar 版 `DbMigrator`），并从解决方案/包引用中排除 EF Core 项目。SqlSugar 版实体导航属性标记 `[NotPersisted]`、
+  公共无参构造供 ORM 物化，模板 `UserRepository` 显式维护 `UserRole` 关联表。
+  `appsettings.json` 在 SqlSugar 版加入 `SqlSugar:DbType` / `IsAutoToUpper` / `EnableInitTables` / `EnableSqlLog` 配置项。
+
+### 迁移影响
+
+- 默认 `--orm ef` 的生成结果与旧模板保持同构（只多出供 SqlSugar 使用的 `[NotPersisted]` 标注与公共无参构造，不影响 EF 模型/迁移）。
+- SqlSugar 版模板的 `DbMigrator` 使用开发期 `CodeFirst.InitTables(...)` 初始化表结构；生产请改用版本化 SQL 脚本
+  + `SqlSugarMigrationRunner`。已有项目无法通过升级包自动切换 ORM，需重新生成骨架或手工迁移持久化层。
+- 该模板选项属于 [Unreleased]（尚未发布的模板包）；使用 NuGet 上的已发布模板需等待模板包更新。
+
 ## [0.8.0] - 2026-12-23
 
 > ⚠️ **已有 NuGet 业务项目升级前请先确认以下变化**（本批未删除公开成员；除运行语义变化外，还包含 `[Obsolete]` 警告与需要调整装配的破坏性变更）：

@@ -1,11 +1,12 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-    模板冒烟测试：打包 → 安装模板 → 生成项目 → 编译 → 跑测试 → 生成迁移并校验模型一致性。
+    模板冒烟测试：打包 → 安装模板 → 生成 EF Core / SqlSugar 两套项目 → 编译/测试 →
+    EF 迁移与模型一致性校验；SqlSugar 用临时 SQLite 跑 DbMigrator、测试与 /health。
 
 .DESCRIPTION
     这是框架的质量闸门。它能拦住「框架包升级后业务项目编译不过」「设计时工厂不可用」
-    「迁移与模型不同步」这类只有真实消费方才会暴露的问题 —— 单靠框架自身的单元测试发现不了。
+    「迁移与模型不同步」「SqlSugar 模板不可用」这类只有真实消费方才会暴露的问题 —— 单靠框架自身的单元测试发现不了。
 
 .PARAMETER SkipPack
     跳过打包步骤，直接使用 local-feed 中已有的包（本地快速迭代时用）。
@@ -196,6 +197,91 @@ try {
 finally {
     if ($IsWindows) { taskkill /PID $probe.Id /T /F 2>&1 | Out-Null }
     else { Stop-Process -Id $probe.Id -Force -ErrorAction SilentlyContinue }
+}
+
+# ---------- 8. SqlSugar 模板：生成 → 编译 → 测试 → SQLite 初始化/健康检查 ----------
+Write-Step '生成 SqlSugar 版业务项目'
+
+$sqlSugarOutput = "$OutputDir-sqlsugar"
+if (Test-Path $sqlSugarOutput) {
+    Remove-Item -Path $sqlSugarOutput -Recurse -Force
+}
+
+& dotnet new cloudl -n $projectName -o $sqlSugarOutput --frameworkVersion $frameworkVersion --orm sqlsugar
+Assert-LastExitCode '生成 SqlSugar 项目'
+
+if (-not (Test-Path (Join-Path $sqlSugarOutput "src/$projectName.SqlSugar/$projectName.SqlSugar.csproj"))) {
+    throw 'SqlSugar 模板没有生成 SqlSugar 持久化项目。'
+}
+
+if (Test-Path (Join-Path $sqlSugarOutput "src/$projectName.EntityFrameworkCore")) {
+    throw 'SqlSugar 模板不应生成 EntityFrameworkCore 项目。'
+}
+
+$sqlSugarSolution = Join-Path $sqlSugarOutput "$projectName.slnx"
+
+Write-Step '编译 SqlSugar 版生成的项目'
+& dotnet build $sqlSugarSolution -c Debug --nologo
+Assert-LastExitCode '编译 SqlSugar 生成的项目'
+
+Write-Step '运行 SqlSugar 生成项目的单元测试'
+& dotnet test (Join-Path $sqlSugarOutput "tests/$projectName.Tests/$projectName.Tests.csproj") --nologo -v q
+Assert-LastExitCode '运行 SqlSugar 生成项目测试'
+
+# 用临时 SQLite 数据库冒烟，避免依赖 CI 上没有的 PostgreSQL。
+$sqlSugarDb = Join-Path ([System.IO.Path]::GetTempPath()) 'cloudl-smoke-sqlsugar.db'
+if (Test-Path $sqlSugarDb) {
+    Remove-Item -Path $sqlSugarDb -Force
+}
+
+$env:ConnectionStrings__Default = "Data Source=$sqlSugarDb"
+$env:SqlSugar__DbType = 'Sqlite'
+
+Write-Step '运行 SqlSugar 版 DbMigrator（SQLite）'
+$migratorProject = Join-Path $sqlSugarOutput "src/$projectName.DbMigrator/$projectName.DbMigrator.csproj"
+& dotnet run --project $migratorProject --no-build
+Assert-LastExitCode '运行 SqlSugar DbMigrator'
+
+Write-Step '运行时检查 SqlSugar 版 /health 可被探针匿名访问'
+$sqlSugarLog = Join-Path ([System.IO.Path]::GetTempPath()) 'cloudl-smoke-sqlsugar-app.log'
+$sqlSugarWebProject = Join-Path $sqlSugarOutput "src/$projectName.Web/$projectName.Web.csproj"
+$sqlSugarProbe = Start-Process -FilePath 'dotnet' -ArgumentList @('run', '--project', $sqlSugarWebProject, '--no-build') -PassThru -RedirectStandardOutput $sqlSugarLog -RedirectStandardError "$sqlSugarLog.err"
+
+try {
+    $sqlSugarHealthStatus = 0
+
+    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+        try {
+            $response = Invoke-WebRequest "http://localhost:$webPort/health" -TimeoutSec 30 -SkipHttpErrorCheck
+            $sqlSugarHealthStatus = [int]$response.StatusCode
+            break
+        }
+        catch {
+            if ($_.Exception.Response) {
+                $sqlSugarHealthStatus = [int]$_.Exception.Response.StatusCode
+                break
+            }
+
+            Start-Sleep -Seconds 2
+        }
+    }
+
+    if ($sqlSugarHealthStatus -eq 0) {
+        $tail = (Get-Content -LiteralPath $sqlSugarLog -Tail 20 -ErrorAction SilentlyContinue) -join ' | '
+        Write-Host "::error::/health 无响应（SqlSugar 应用可能未启动）。应用日志尾部：$tail"
+        throw 'SqlSugar 版应用未能在预期时间内响应 /health。'
+    }
+
+    if ($sqlSugarHealthStatus -eq 401 -or $sqlSugarHealthStatus -eq 403) {
+        Write-Host "::error::/health 返回 $sqlSugarHealthStatus（SqlSugar 版）"
+        throw "/health 返回 $sqlSugarHealthStatus：探针会被挡在认证之外。"
+    }
+
+    Write-Host "    /health -> HTTP $sqlSugarHealthStatus（SqlSugar 版，非 401/403）" -ForegroundColor Green
+}
+finally {
+    if ($IsWindows) { taskkill /PID $sqlSugarProbe.Id /T /F 2>&1 | Out-Null }
+    else { Stop-Process -Id $sqlSugarProbe.Id -Force -ErrorAction SilentlyContinue }
 }
 
 Write-Host ""

@@ -10,13 +10,21 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!--#if (orm == "sqlsugar")-->
+    <PackageReference Include="CloudL.SqlSugar" />
+    <!--#else-->
     <PackageReference Include="CloudL.EntityFrameworkCore" />
+    <!--#endif-->
     <PackageReference Include="Serilog.AspNetCore" />
     <PackageReference Include="Serilog.Sinks.Console" />
   </ItemGroup>
 
   <ItemGroup>
+    <!--#if (orm == "sqlsugar")-->
+    <ProjectReference Include="..\TemplateProject.SqlSugar\TemplateProject.SqlSugar.csproj" />
+    <!--#else-->
     <ProjectReference Include="..\TemplateProject.EntityFrameworkCore\TemplateProject.EntityFrameworkCore.csproj" />
+    <!--#endif-->
   </ItemGroup>
 
   <!-- 与 Web 项目共享数据库配置，避免两处维护 -->

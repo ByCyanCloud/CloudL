@@ -34,6 +34,7 @@
     <PackageVersion Include="CloudL.Core" Version="$(CloudLVersion)" />
     <PackageVersion Include="CloudL.Time" Version="$(CloudLVersion)" />
     <PackageVersion Include="CloudL.EntityFrameworkCore" Version="$(CloudLVersion)" />
+    <PackageVersion Include="CloudL.SqlSugar" Version="$(CloudLVersion)" />
     <PackageVersion Include="CloudL.AspNetCore" Version="$(CloudLVersion)" />
     <PackageVersion Include="CloudL.AspNetCore.HttpClients" Version="$(CloudLVersion)" />
     <PackageVersion Include="CloudL.AspNetCore.Logging" Version="$(CloudLVersion)" />
@@ -56,6 +57,7 @@
     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.1" />
     <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" Version="10.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.Diagnostics.HealthChecks" Version="10.0.0" />
   </ItemGroup>
 
   <ItemGroup Label="测试">

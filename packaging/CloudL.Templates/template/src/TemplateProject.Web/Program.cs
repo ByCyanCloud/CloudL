@@ -13,7 +13,11 @@ using TemplateProject.Application;
 using TemplateProject.Application.Contracts.Dtos;
 using TemplateProject.Application.Mappings;
 using TemplateProject.Domain.Shared.Constants;
+#if (orm == "sqlsugar")
+using TemplateProject.SqlSugar;
+#else
 using TemplateProject.EntityFrameworkCore;
+#endif
 using TemplateProject.HttpApi.Controllers;
 using TemplateProject.Infrastructure;
 
@@ -39,7 +43,11 @@ builder.Services.AddCloudLAspNetCore(builder.Configuration);
 // ---------- 业务各层 ----------
 builder.Services.AddProjectInfrastructure(builder.Configuration);
 builder.Services.AddProjectApplication();
+#if (orm == "sqlsugar")
+builder.Services.AddProjectSqlSugar(builder.Configuration);
+#else
 builder.Services.AddProjectEntityFrameworkCore<AppDbContext>(builder.Configuration);
+#endif
 
 // ---------- MVC：统一 JSON、验证过滤器与统一响应体（一次完成） ----------
 builder.Services.AddCloudLControllers(builder.Configuration);
@@ -60,7 +68,11 @@ builder.Services.AddAuthorization(options =>
 });
 
 // ---------- 健康检查（含数据库连通性） ----------
+#if (orm == "sqlsugar")
+builder.Services.AddHealthChecks().AddCheck<SqlSugarHealthCheck>("database");
+#else
 builder.Services.AddHealthChecks().AddDbContextCheck<AppDbContext>();
+#endif
 
 // ---------- Swagger（含 JWT 安全定义与 XML 注释） ----------
 builder.Services.AddCloudLSwagger(

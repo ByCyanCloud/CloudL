@@ -1,4 +1,5 @@
 using CloudL.Domain.Entities;
+using CloudL.Domain.Shared.Persistence;
 
 namespace TemplateProject.Domain.Entities;
 
@@ -17,10 +18,11 @@ public class Role : AuditableEntity<Guid>
     public string? Description { get; private set; }
 
     /// <summary>关联的用户-角色。</summary>
+    [NotPersisted]
     public ICollection<UserRole> UserRoles { get; private set; } = new List<UserRole>();
 
-    /// <summary>EF Core 物化用。</summary>
-    private Role()
+    /// <summary>ORM 物化用。</summary>
+    public Role()
     {
     }
 

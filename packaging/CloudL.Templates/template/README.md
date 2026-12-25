@@ -2,6 +2,9 @@
 
 基于 **CloudL 框架**（NuGet 包）的 DDD 九层 Web API 业务骨架，目标框架 .NET 10。
 
+> 持久化 ORM 在生成时由 `--orm` 选择：`ef`（默认，Entity Framework Core）或 `sqlsugar`（SqlSugar）。
+> 本骨架只包含其中一个持久化层项目。
+
 > 本 README 由模板生成，请按项目实际情况修改。
 
 ## 快速开始
@@ -10,10 +13,12 @@
 dotnet restore
 dotnet build
 
+# ---- 仅 EF Core 版（--orm ef，默认）：创建初始迁移 ----
 # 生成初始迁移（模板不预置迁移，迁移属于各业务项目）
 dotnet ef migrations add InitialCreate --project src/TemplateProject.EntityFrameworkCore
 
-# 应用迁移并写入角色种子数据
+# ---- 两种 ORM 都用：初始化数据库结构并写入角色种子数据 ----
+# EF 版应用迁移；SqlSugar 版执行开发期 CodeFirst 初始化
 dotnet run --project src/TemplateProject.DbMigrator
 
 # 启动 API（开发环境含 Swagger）
@@ -31,17 +36,18 @@ Swagger：`http://localhost:10003/swagger`　健康检查：`http://localhost:10
 | `Application.Contracts` | DTO、服务接口 | `CloudL.Application.Contracts`（`PagedRequestDto`/`IPasswordHasher`/`ICurrentUser` 等契约） |
 | `Application` | 用例编排、DTO 映射、领域事件处理器 | `CloudL.Application`（领域事件分发、`AddCloudLApplication` 容器级映射 `ICloudLMapper`） |
 | `Infrastructure` | 业务侧基础设施（邮件、短信、第三方适配） | `CloudL.AspNetCore`（聚合入口）/ `CloudL.AspNetCore.HttpClients`（`IHttpClientService` 实现） |
-| `EntityFrameworkCore` | `AppDbContext`、实体配置、**迁移** | `CloudL.EntityFrameworkCore`（`FrameworkDbContext`/仓储/配置基类） |
+| `EntityFrameworkCore`（`--orm ef`） | `AppDbContext`、实体配置、**迁移** | `CloudL.EntityFrameworkCore`（`FrameworkDbContext`/仓储/配置基类） |
+| `SqlSugar`（`--orm sqlsugar`） | SqlSugar 客户端接入、业务仓储实现、健康检查 | `CloudL.SqlSugar`（`AddCloudLSqlSugar`/`SqlSugarRepository`/`SqlSugarUnitOfWork`） |
 | `HttpApi` | 控制器 | `CloudL.AspNetCore`（聚合入口）/ `CloudL.AspNetCore.Web`（`BaseApiController`/统一响应/异常与验证） |
 | `Web` | 启动与配置 | `CloudL.AspNetCore`（`AddCloudLAspNetCore`/JWT/CORS/Swagger） |
-| `DbMigrator` | 数据库迁移与种子数据 | `CloudL.EntityFrameworkCore` |
+| `DbMigrator` | 数据库初始化/迁移与种子数据 | EF 版 `CloudL.EntityFrameworkCore`；SqlSugar 版 `CloudL.SqlSugar` |
 
 ### ⚠️ 重要约定：框架代码不在本仓库里
 
 `Entity<TKey>`、`IRepository<,>`、`FrameworkDbContext`、`ExceptionHandlingMiddleware`、`ApiResponse`、
 `JwtTokenService`、`Pbkdf2PasswordHasher` 等**全部来自 CloudL 的拆分 NuGet 包**，本仓库只放业务代码。
 各层按需引用 `CloudL.Domain.Shared` / `CloudL.Domain` / `CloudL.Application.Contracts` / `CloudL.Application` /
-`CloudL.EntityFrameworkCore` / `CloudL.AspNetCore` 等；`CloudL.Core` 只作为旧项目兼容元包保留。
+`CloudL.EntityFrameworkCore` 或 `CloudL.SqlSugar` / `CloudL.AspNetCore` 等；`CloudL.Core` 只作为旧项目兼容元包保留。
 
 - ❌ 不要把框架代码复制进本项目 —— 那会造成分叉，之后无法跟随框架升级。
 - ✅ 需要改框架行为时，优先用框架提供的扩展点：Options 配置、覆写 `FrameworkDbContext` 的虚方法、
@@ -64,7 +70,8 @@ dotnet package update CloudL.Domain CloudL.Application CloudL.AspNetCore CloudL.
 # 回滚：把 CloudLVersion 改回旧版本
 ```
 
-升级前请先看框架 `CHANGELOG.md` 中的**「迁移影响」**：若声明需要新增 EF 迁移，执行
+升级前请先看框架 `CHANGELOG.md` 中的**「迁移影响」**。
+EF Core 版（`--orm ef`）若声明需要新增 EF 迁移，执行：
 
 ```powershell
 dotnet ef migrations has-pending-model-changes --project src/TemplateProject.EntityFrameworkCore
@@ -75,6 +82,9 @@ dotnet ef migrations add <Name> --project src/TemplateProject.EntityFrameworkCor
 
 ```powershell
 dotnet new cloudl -n MyApp --frameworkVersion 1.2.0
+
+# 需要 SqlSugar 版本时：
+dotnet new cloudl -n MyApp --frameworkVersion 0.8.0 --orm sqlsugar
 ```
 
 模板默认使用浮动版本（`0.8.*`，即 0.8 线），便于本地开发始终取到最新构建；
@@ -109,6 +119,7 @@ dotnet nuget add source <框架仓库路径>/local-feed -n cloudl-local
 上线前请务必处理 `src/TemplateProject.Web/appsettings.json`：
 
 - `ConnectionStrings:Default` —— 数据库连接串；
+- `SqlSugar:DbType`（仅 SqlSugar 版）—— SqlSugar 数据库类型枚举名（默认 `PostgreSQL`）；`SqlSugar:EnableInitTables` 仅开发期可设为 `true`，生产保持 `false`；
 - `Jwt:SecretKey` —— **生产环境必须通过环境变量注入**（至少 32 字符），不要提交到仓库；
 - `Cors:AllowedOrigins` —— 前端来源白名单；
 - `Logging:RevealSensitiveDataInLogs` —— **⚠️ 生产环境建议显式改为 `false`**，否则日志会包含明文凭据
@@ -125,7 +136,7 @@ dotnet nuget add source <框架仓库路径>/local-feed -n cloudl-local
 - 已配置 `FallbackPolicy`：**新增接口默认要求认证**，需要匿名访问时必须显式标注 `[AllowAnonymous]`。
 - 角色策略 `AdminOrAbove` / `ManagerOrAbove` 已注册，可直接用于 `[Authorize(Policy = "AdminOrAbove")]`。
 
-## 数据库迁移
+## 数据库迁移（EF Core 版，`--orm ef`）
 
 ```powershell
 # 生成迁移（由 EF 项目内置的 DesignTimeDbContextFactory 提供连接串与提供程序）
@@ -144,7 +155,7 @@ dotnet run --project src/TemplateProject.DbMigrator
 如需让 `dotnet ef` 通过 Web 主机的依赖注入来构造 `DbContext`，请给 Web 项目也加上
 `Microsoft.EntityFrameworkCore.Design`，并追加 `--startup-project src/TemplateProject.Web`。
 
-## 换数据库（PostgreSQL / SQL Server）
+## 换数据库（EF Core 版：PostgreSQL / SQL Server）
 
 框架把数据库提供程序拆成了独立包，**核心包与数据库无关**。本模板默认 PostgreSQL：
 
@@ -158,3 +169,17 @@ dotnet run --project src/TemplateProject.DbMigrator
 - 装配位置：`ProjectEntityFrameworkCoreModule` 与 `Data/DesignTimeDbContextFactory`（各一行）；
 - 连接串都是 `ConnectionStrings:Default`，两种数据库共用。
 - 不同数据库提供程序生成的迁移**不通用**：换库后请删掉 `Migrations` 目录并重新生成初始迁移。
+
+## 数据库初始化与迁移（SqlSugar）
+
+- 开发期：运行 `dotnet run --project src/TemplateProject.DbMigrator`，它会调用 `CodeFirst.InitTables(...)` 并补充角色种子数据；
+  也可以将 `SqlSugar:EnableInitTables` 设为 `true`，让 Web/DbMigrator 启动时按 `InitTablesEntityTypes` 自动建表（仅限开发期）。
+- 生产：请使用**版本化 SQL 脚本 + 迁移记录表**，通过 `SqlSugarMigrationRunner` 执行；不要依赖 CodeFirst 自动改表。
+- `TemplateProject.SqlSugar/Repositories/UserRepository.cs` 显式维护 `UserRole` 关联表（SqlSugar 不追踪导航属性）。
+
+## 换数据库（SqlSugar）
+
+- 修改 `src/TemplateProject.Web/appsettings.json` 中的 `SqlSugar:DbType`（`PostgreSQL` / `SqlServer` / `MySql` / `Dm` / `Sqlite` / `Oracle` 等）
+  与 `ConnectionStrings:Default`。
+- `SqlSugar:IsAutoToUpper` 控制标识符是否转大写，请按目标实例与建表时的大小写设置（例如达梦 `CASE_SENSITIVE=1` 且库表为小写时应设为 `false`）。
+- 不同数据库的迁移脚本不通用，换库后请重新准备对应数据库的版本化 SQL 脚本。

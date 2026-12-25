@@ -5,7 +5,11 @@
     <Project Path="src/TemplateProject.Application.Contracts/TemplateProject.Application.Contracts.csproj" />
     <Project Path="src/TemplateProject.Application/TemplateProject.Application.csproj" />
     <Project Path="src/TemplateProject.Infrastructure/TemplateProject.Infrastructure.csproj" />
+    <!--#if (orm == "sqlsugar")-->
+    <Project Path="src/TemplateProject.SqlSugar/TemplateProject.SqlSugar.csproj" />
+    <!--#else-->
     <Project Path="src/TemplateProject.EntityFrameworkCore/TemplateProject.EntityFrameworkCore.csproj" />
+    <!--#endif-->
     <Project Path="src/TemplateProject.HttpApi/TemplateProject.HttpApi.csproj" />
     <Project Path="src/TemplateProject.Web/TemplateProject.Web.csproj" />
     <Project Path="src/TemplateProject.DbMigrator/TemplateProject.DbMigrator.csproj" />

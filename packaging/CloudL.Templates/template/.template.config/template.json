@@ -4,7 +4,7 @@
   "classifications": [ "Web", "WebAPI", "DDD", "Clean Architecture" ],
   "identity": "CloudL.WebApi",
   "name": "CloudL DDD Web API Framework (.NET 10)",
-    "description": "基于 CloudL 框架（NuGet 包）的 DDD 九层 Web API 业务骨架。框架能力来自按层拆分的 CloudL.Domain.Shared / Domain / Application.Contracts / Application / EntityFrameworkCore / AspNetCore 等包。",
+    "description": "基于 CloudL 框架（NuGet 包）的 DDD 九层 Web API 业务骨架；通过 --orm ef（默认）或 --orm sqlsugar 选择持久化实现。",
   "shortName": "cloudl",
   "sourceName": "TemplateProject",
   "preferNameDirectory": true,
@@ -19,6 +19,22 @@
       "defaultValue": "0.8.*",
       "replaces": "CLOUDL_VERSION",
       "description": "CloudL 框架包版本。本地开发用浮动版本（0.8.*）即可；正式项目建议锁定为具体版本，例如 0.8.0。"
+    },
+    "orm": {
+      "type": "parameter",
+      "datatype": "choice",
+      "choices": [
+        {
+          "choice": "ef",
+          "description": "Entity Framework Core（默认）"
+        },
+        {
+          "choice": "sqlsugar",
+          "description": "SqlSugar（支持达梦等国产数据库）"
+        }
+      ],
+      "defaultValue": "ef",
+      "description": "持久化 ORM：ef 生成 TemplateProject.EntityFrameworkCore 项目；sqlsugar 生成 TemplateProject.SqlSugar 项目。两套实现互斥。"
     }
   },
   "sources": [
@@ -26,6 +42,14 @@
       "modifiers": [
         {
           "exclude": [ "**/bin/**", "**/obj/**", "**/.vs/**", "**/.git/**" ]
+        },
+        {
+          "condition": "(orm == \"ef\")",
+          "exclude": [ "src/TemplateProject.SqlSugar/**", "src/TemplateProject.DbMigrator/Program.SqlSugar.cs" ]
+        },
+        {
+          "condition": "(orm == \"sqlsugar\")",
+          "exclude": [ "src/TemplateProject.EntityFrameworkCore/**", "src/TemplateProject.DbMigrator/Program.cs" ]
         }
       ]
     }

@@ -5,18 +5,28 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!--#if (orm == "sqlsugar")-->
+    <PackageReference Include="CloudL.SqlSugar" />
+    <!--#else-->
     <PackageReference Include="CloudL.EntityFrameworkCore" />
+    <!--#endif-->
     <PackageReference Include="CloudL.AspNetCore" />
     <PackageReference Include="Serilog.AspNetCore" />
     <PackageReference Include="Serilog.Sinks.Console" />
     <PackageReference Include="Serilog.Sinks.File" />
+    <!--#if (orm == "ef")-->
     <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
+    <!--#endif-->
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\TemplateProject.Application\TemplateProject.Application.csproj" />
     <ProjectReference Include="..\TemplateProject.Infrastructure\TemplateProject.Infrastructure.csproj" />
+    <!--#if (orm == "sqlsugar")-->
+    <ProjectReference Include="..\TemplateProject.SqlSugar\TemplateProject.SqlSugar.csproj" />
+    <!--#else-->
     <ProjectReference Include="..\TemplateProject.EntityFrameworkCore\TemplateProject.EntityFrameworkCore.csproj" />
+    <!--#endif-->
     <ProjectReference Include="..\TemplateProject.HttpApi\TemplateProject.HttpApi.csproj" />
   </ItemGroup>
 

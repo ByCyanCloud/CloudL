@@ -26,7 +26,7 @@
 | `CloudL.AspNetCore.Logging` | 从 AspNetCore 拆出的独立日志包：`ISensitiveDataLogPolicy`、`SensitiveDataRedactor`、请求日志入口与 `AddCloudLSensitiveDataLogging`；主包仍通过它提供同一能力 |
 | `CloudL.AspNetCore.Security` | 从 AspNetCore 拆出的安全实现包：JWT 选项/令牌服务、当前用户、PBKDF2 密码哈希、Refresh Token 存储、登录失败保护、`AddCloudLAccountSecurity` 与 `AddCloudLJwtAuthentication`（含统一 401/403 响应） |
 | `CloudL.AspNetCore.Web` | 从 AspNetCore 拆出的 Web 交付约定包：`ApiResponse`、异常映射中间件、验证过滤器、JSON 约定、MVC/CORS/限流/Swagger、`WebServiceCollectionExtensions`、`WebApplicationBuilderExtensions`；主包旧入口保留并委托 |
-| `CloudL.Templates` | `dotnet new` 模板（九层业务骨架），短名 `cloudl`；`dotnet new install CloudL.Templates` |
+| `CloudL.Templates` | `dotnet new` 模板（九层业务骨架），短名 `cloudl`；`--orm ef`（默认）/ `--orm sqlsugar` 二选一；`dotnet new install CloudL.Templates` |
 
 ## 架构概览
 
@@ -303,10 +303,13 @@ services.AddCloudLEntityFrameworkCore<AppDbContext>(options =>
 
 ```bash
 dotnet new install CloudL.Templates
-dotnet new cloudl -n MyCompany.BookStore -o ./BookStore
+dotnet new cloudl -n MyCompany.BookStore -o ./BookStore                    # 默认 EF Core
+dotnet new cloudl -n MyCompany.BookStore -o ./BookStore --orm sqlsugar    # SqlSugar（达梦等）
 ```
 
 - 包 ID `CloudL.Templates`，短名 `cloudl`，模板标识 `CloudL.WebApi`；
+- 持久化 ORM 用 `--orm ef`（默认，生成 `*.EntityFrameworkCore`）或 `--orm sqlsugar`（生成 `*.SqlSugar`）二选一；
+  SqlSugar 版提供 `AddProjectSqlSugar`、专用仓储、`SqlSugarHealthCheck` 与 SqlSugar 版 `DbMigrator`，不引用 EF Core 项目。
 - 用 `--frameworkVersion 0.x.*` 可以指定生成的业务项目引用哪个框架版本；
 - 升级模板：先 `dotnet new uninstall CloudL.Templates`，再重新 install；
 - 本仓库开发时不必手动安装：`pwsh ./build/pack.ps1` 打完包会**从包安装**模板；
