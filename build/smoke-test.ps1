@@ -57,6 +57,23 @@ function Assert-LastExitCode([string]$what) {
     }
 }
 
+function Stop-ProcessTree([int]$processId) {
+    if ($IsWindows) {
+        taskkill /PID $processId /T /F 2>&1 | Out-Null
+        return
+    }
+
+    # dotnet run 的真正应用是子进程；只杀父进程会留下仍占用端口、仍写重定向输出的子进程。
+    # 先递归终止子进程，再终止 dotnet run，避免下一个 Web 冒烟请求命中旧进程。
+    $childIds = @(& pgrep -P $processId 2>$null)
+    foreach ($childId in $childIds) {
+        if ($childId -match '^\d+$') {
+            Stop-ProcessTree ([int]$childId)
+        }
+    }
+    Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue
+}
+
 # ---------- 1. 打包框架包 ----------
 if (-not $SkipPack) {
     Write-Step '打包框架包到 local-feed'
@@ -195,8 +212,9 @@ try {
     Write-Host "    /health -> HTTP $healthStatus（非 401/403，探针可用）" -ForegroundColor Green
 }
 finally {
-    if ($IsWindows) { taskkill /PID $probe.Id /T /F 2>&1 | Out-Null }
-    else { Stop-Process -Id $probe.Id -Force -ErrorAction SilentlyContinue }
+    Stop-ProcessTree $probe.Id
+    try { $probe.WaitForExit(5000) | Out-Null } catch { }
+    Start-Sleep -Milliseconds 500
 }
 
 # ---------- 8. SqlSugar 模板：生成 → 编译 → 测试 → SQLite 初始化/健康检查 ----------
@@ -280,8 +298,9 @@ try {
     Write-Host "    /health -> HTTP $sqlSugarHealthStatus（SqlSugar 版，非 401/403）" -ForegroundColor Green
 }
 finally {
-    if ($IsWindows) { taskkill /PID $sqlSugarProbe.Id /T /F 2>&1 | Out-Null }
-    else { Stop-Process -Id $sqlSugarProbe.Id -Force -ErrorAction SilentlyContinue }
+    Stop-ProcessTree $sqlSugarProbe.Id
+    try { $sqlSugarProbe.WaitForExit(5000) | Out-Null } catch { }
+    Start-Sleep -Milliseconds 500
 }
 
 Write-Host ""
