@@ -71,6 +71,23 @@ public class SqlSugarDomainEventTests : IDisposable
     }
 
     [Fact]
+    public async Task DeleteAsync_OutsideTransaction_ShouldDispatchCollectedEvents()
+    {
+        var item = new EventTestItem { Name = "delete-event" };
+        await _repository.AddAsync(item);
+
+        var loaded = await _repository.GetByIdAsync(item.Id);
+        Assert.NotNull(loaded);
+
+        loaded!.Touch();
+        await _repository.DeleteAsync(loaded);
+
+        Assert.Single(Dispatcher.Events);
+        Assert.Empty(loaded.DomainEvents);
+        Assert.Null(await _repository.GetByIdAsync(item.Id));
+    }
+
+    [Fact]
     public async Task Commit_ShouldDispatchAfterCommit()
     {
         await _unitOfWork.ExecuteInTransactionAsync(async _ =>

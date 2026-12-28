@@ -47,4 +47,9 @@ public sealed class SqlSugarOptions
 
     /// <summary>是否输出 SqlSugar 的 SQL 日志（通常仅开发期开启）。</summary>
     public bool EnableSqlLog { get; set; }
+
+    /// <summary>
+    /// Guid 列存储配置（主键/业务标识、审计字段、乐观锁令牌分别设置）。默认全部为 <c>Char36</c>，保持不变。
+    /// </summary>
+    public SqlSugarGuidStorageOptions GuidStorage { get; } = new();
 }

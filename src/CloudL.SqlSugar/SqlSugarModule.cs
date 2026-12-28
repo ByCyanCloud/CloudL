@@ -38,37 +38,62 @@ public static class SqlSugarModule
             throw new InvalidOperationException("SqlSugar 连接字符串未配置（SqlSugarOptions.ConnectionString）。");
 
         var dbType = ParseDbType(options.DbType);
-        var conventions = new SqlSugarColumnConventions(dbType);
+        var guidStoragePlan = new SqlSugarGuidStoragePlan(dbType, options.GuidStorage);
+        var textGuidColumnNames = new SqlSugarGuidTextColumnNames();
+        var conventions = new SqlSugarColumnConventions(dbType, options.GuidStorage, textGuidColumnNames);
+
+        var connectionConfig = new ConnectionConfig
+        {
+            ConnectionString = options.ConnectionString,
+            DbType = dbType,
+            IsAutoCloseConnection = true,
+            // 标识符大小写：SqlSugar 默认把标识符转成大写下发。达梦实例 CASE_SENSITIVE=1 且库表
+            // 是小写时，转大写会让 ORM 报「无效的表或视图名」。是否关闭由业务显式设置 IsAutoToUpper。
+            MoreSettings = new ConnMoreSettings { IsAutoToUpper = options.IsAutoToUpper },
+            ConfigureExternalServices = new ConfigureExternalServices
+            {
+                // 实体的列类型/列名/可空性/主键/NotPersisted 约定全部在 SqlSugarColumnConventions 中维护。
+                EntityService = conventions.Apply
+            }
+        };
+
+        // 只有达梦启用二进制 Guid 转换器且需要兼容时才挂 SQL 重写；默认 Char36 项目不安装，行为与旧版一致。
+        if (guidStoragePlan.RewritesSql)
+        {
+            var compatibility = new SqlSugarGuidCompatibility(options.GuidStorage, textGuidColumnNames);
+            connectionConfig.AopEvents = new AopEvents
+            {
+                OnExecutingChangeSql = compatibility.Rewrite
+            };
+        }
 
         services.AddSingleton(new PersistenceProvider(PersistenceProviderKind.SqlSugar));
         services.TryAddSingleton<ICloudLClock>(CloudLClock.Default);
 
         // SqlSugarScope 是线程安全实现，适合注册为单例；连接由 SqlSugar 自行管理
-        services.AddSingleton<ISqlSugarClient>(serviceProvider => new SqlSugarScope(
-            new ConnectionConfig
-            {
-                ConnectionString = options.ConnectionString,
-                DbType = dbType,
-                IsAutoCloseConnection = true,
-                // 标识符大小写：SqlSugar 默认把标识符转成大写下发。达梦实例 CASE_SENSITIVE=1 且库表
-                // 是小写时，转大写会让 ORM 报「无效的表或视图名」。是否关闭由业务显式设置 IsAutoToUpper。
-                MoreSettings = new ConnMoreSettings { IsAutoToUpper = options.IsAutoToUpper },
-                ConfigureExternalServices = new ConfigureExternalServices
+        services.AddSingleton<ISqlSugarClient>(serviceProvider =>
+        {
+            var scope = new SqlSugarScope(
+                connectionConfig,
+                client =>
                 {
-                    // 实体的列类型/列名/可空性/主键/NotPersisted 约定全部在 SqlSugarColumnConventions 中维护。
-                    EntityService = conventions.Apply
-                }
-            },
-            client =>
-            {
-                if (options.EnableSqlLog)
-                {
-                    var logger = serviceProvider.GetService<ILoggerFactory>()?.CreateLogger("CloudL.SqlSugar");
+                    if (options.EnableSqlLog)
+                    {
+                        var logger = serviceProvider.GetService<ILoggerFactory>()?.CreateLogger("CloudL.SqlSugar");
 
-                    client.Aop.OnLogExecuting = (sql, _) =>
-                        logger?.LogDebug("SqlSugar 执行 SQL：{Sql}", sql);
-                }
-            }));
+                        client.Aop.OnLogExecuting = (sql, _) =>
+                            logger?.LogDebug("SqlSugar 执行 SQL：{Sql}", sql);
+                    }
+                });
+
+            // 仓储据此决定 DeleteAsync 是否改用主键表达式：默认 Char36 保留 Deleteable(entity) 的实体级 Data AOP。
+            SqlSugarGuidStorageRegistry.Register(
+                scope,
+                guidStoragePlan.UsesDmBinaryConverter
+                && options.GuidStorage.Identifiers == SqlSugarGuidStorageMode.Binary16);
+
+            return scope;
+        });
 
         // 通用仓储与工作单元（与 EF 版同一份契约）
         services.AddScoped(typeof(IRepository<,>), typeof(SqlSugarRepository<,>));

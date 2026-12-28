@@ -29,4 +29,8 @@
     <ProjectReference Include="..\CloudL.Application.Contracts\CloudL.Application.Contracts.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="CloudL.IntegrationTests" />
+  </ItemGroup>
+
 </Project>

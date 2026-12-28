@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.RegularExpressions;
 using CloudL.Domain.Entities;
 using CloudL.Domain.Shared.Constants;
 using CloudL.Domain.Shared.Persistence;
@@ -13,14 +14,55 @@ namespace CloudL.SqlSugar;
 internal sealed class SqlSugarColumnConventions
 {
     private readonly DbType _dbType;
+    private readonly SqlSugarGuidStorageOptions _guidStorage;
+    private readonly SqlSugarGuidTextColumnNames _textGuidColumnNames;
 
-    public SqlSugarColumnConventions(DbType dbType) => _dbType = dbType;
+    private static readonly Regex SixteenByteBinaryTypePattern = new(
+        @"^(?:RAW|BINARY|VARBINARY)\s*\(\s*16\s*\)$",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    public SqlSugarColumnConventions(
+        DbType dbType,
+        SqlSugarGuidStorageOptions guidStorage,
+        SqlSugarGuidTextColumnNames? textGuidColumnNames = null)
+    {
+        _dbType = dbType;
+        _guidStorage = guidStorage ?? throw new ArgumentNullException(nameof(guidStorage));
+        _textGuidColumnNames = textGuidColumnNames ?? new SqlSugarGuidTextColumnNames();
+    }
 
     /// <summary>SqlSugar <c>ConfigureExternalServices.EntityService</c> 回调本体。</summary>
     public void Apply(PropertyInfo property, EntityColumnInfo column)
     {
         var sugarColumn = property.GetCustomAttribute<SugarColumn>();
         var explicitType = sugarColumn?.ColumnDataType;
+        var hasExplicitType = !string.IsNullOrWhiteSpace(explicitType);
+
+        var isGuid = property.PropertyType == typeof(Guid) || property.PropertyType == typeof(Guid?);
+        var guidRole = isGuid
+            ? ResolveGuidColumnRole(property, sugarColumn, column)
+            : GuidColumnRole.Identifier;
+        var binaryGuid = isGuid
+            && _dbType == DbType.Dm
+            && GetGuidStorageMode(guidRole) == SqlSugarGuidStorageMode.Binary16;
+        var explicitBinaryGuidType = binaryGuid && hasExplicitType && LooksLikeBinaryDataType(explicitType!);
+
+        if (explicitBinaryGuidType && !IsSixteenByteBinaryDataType(explicitType!))
+        {
+            throw new InvalidOperationException(
+                $"属性 {property.DeclaringType?.Name}.{property.Name} 显式声明了 Guid 二进制列类型 '{explicitType}'，" +
+                "但 GuidBinaryConverter 只支持 16 字节的 RAW(16) / BINARY(16) / VARBINARY(16)。" +
+                "请修正 ColumnDataType，或在对应角色保持 Char36。");
+        }
+
+        var binaryGuidOptOut = binaryGuid && hasExplicitType && !explicitBinaryGuidType;
+
+        if (isGuid && !(binaryGuid && !binaryGuidOptOut))
+        {
+            // 文本 Guid 列（含显式 opt-out）：登记属性名与列名，供 raw SQL 参数兼容层按名称跳过，避免误转为二进制。
+            _textGuidColumnNames.Add(property.Name);
+            _textGuidColumnNames.Add(GetEffectiveColumnName(property, sugarColumn, column));
+        }
 
         if (string.IsNullOrWhiteSpace(explicitType))
         {
@@ -52,6 +94,19 @@ internal sealed class SqlSugarColumnConventions
             column.Length = 0;
         }
 
+        // 二进制 Guid：框架负责列类型（RAW(16)）与参数/读取转换；作者显式声明为二进制类型的列沿用作者类型，
+        // 显式声明为文本等非二进制类型的列视为 opt-out（只保留作者声明的类型，不挂转换器）。
+        if (binaryGuid && !binaryGuidOptOut)
+        {
+            if (!hasExplicitType)
+            {
+                column.DataType = "RAW(16)";
+                column.Length = 0;
+            }
+
+            column.SqlParameterDbType ??= typeof(GuidBinaryConverter);
+        }
+
         // 显式 DataType 会丢掉可空性；按 CLR 类型补回（与 EF 默认一致），但作者显式写的 IsNullable 不能被吞。
         if (!HasExplicitNullability(property)
             && (property.PropertyType.IsClass || Nullable.GetUnderlyingType(property.PropertyType) is not null))
@@ -72,7 +127,10 @@ internal sealed class SqlSugarColumnConventions
         {
             column.IsPrimarykey = true;
 
-            if (property.PropertyType == typeof(Guid) && GetGuidKeyDataType(_dbType) is { } guidDataType)
+            // 二进制 Guid 的列类型已在上面处理；显式 opt-out 时也必须保留作者声明的类型，不能再套回默认键类型。
+            if (!binaryGuid
+                && property.PropertyType == typeof(Guid)
+                && GetGuidKeyDataType(_dbType) is { } guidDataType)
             {
                 column.DataType = guidDataType;
                 column.Length = 0;
@@ -90,6 +148,14 @@ internal sealed class SqlSugarColumnConventions
         {
             column.IsNullable = false;
         }
+    }
+
+    /// <summary>Guid 列在框架中的用途分类；只有 Guid/Guid? 属性会进入分类。</summary>
+    private enum GuidColumnRole
+    {
+        Identifier,
+        Audit,
+        RowVersion
     }
 
     private static string GetStringDataType(DbType dbType, int stringLength) => dbType switch
@@ -121,6 +187,65 @@ internal sealed class SqlSugarColumnConventions
         DbType.MySql => "char(36)",
         _ => null
     };
+
+    private SqlSugarGuidStorageMode GetGuidStorageMode(GuidColumnRole role) => role switch
+    {
+        GuidColumnRole.RowVersion => _guidStorage.RowVersion,
+        GuidColumnRole.Audit => _guidStorage.Audit,
+        _ => _guidStorage.Identifiers
+    };
+
+    /// <summary>
+    /// 识别 Guid 列的角色：优先看属性名，其次看最终列名（显式 ColumnName、框架基类冻结列名或 SqlSugar 已解析的列名）。
+    /// 查询 DTO / 种子行等非实体类型也走同一规则。
+    /// </summary>
+    private static GuidColumnRole ResolveGuidColumnRole(
+        PropertyInfo property,
+        SugarColumn? sugarColumn,
+        EntityColumnInfo column)
+    {
+        var propertyName = NormalizeSqlName(property.Name);
+        var columnName = NormalizeSqlName(GetEffectiveColumnName(property, sugarColumn, column));
+
+        if (IsRowVersionSqlName(propertyName) || IsRowVersionSqlName(columnName))
+            return GuidColumnRole.RowVersion;
+
+        if (IsAuditSqlName(propertyName) || IsAuditSqlName(columnName))
+            return GuidColumnRole.Audit;
+
+        return GuidColumnRole.Identifier;
+    }
+
+    private static string GetEffectiveColumnName(
+        PropertyInfo property,
+        SugarColumn? sugarColumn,
+        EntityColumnInfo column)
+    {
+        if (!string.IsNullOrWhiteSpace(sugarColumn?.ColumnName))
+            return sugarColumn.ColumnName;
+
+        if (GetBaseClassColumnName(property) is { } baseColumnName)
+            return baseColumnName;
+
+        return !string.IsNullOrWhiteSpace(column.DbColumnName) ? column.DbColumnName : property.Name;
+    }
+
+    private static string NormalizeSqlName(string? value) =>
+        (value ?? string.Empty).Replace("_", string.Empty).Replace("-", string.Empty).ToLowerInvariant();
+
+    private static bool IsRowVersionSqlName(string normalizedName) => normalizedName == "rowversion";
+
+    private static bool IsAuditSqlName(string normalizedName) =>
+        normalizedName is "createdby" or "updatedby";
+
+    private static bool LooksLikeBinaryDataType(string dataType) =>
+        dataType.Contains("RAW", StringComparison.OrdinalIgnoreCase)
+        || dataType.Contains("BINARY", StringComparison.OrdinalIgnoreCase)
+        || dataType.Contains("BLOB", StringComparison.OrdinalIgnoreCase)
+        || dataType.Contains("IMAGE", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSixteenByteBinaryDataType(string dataType) =>
+        SixteenByteBinaryTypePattern.IsMatch(dataType.Trim());
 
     private static bool TypeStringCarriesItsOwnLength(string? dataType) =>
         !string.IsNullOrWhiteSpace(dataType) && dataType.Contains('(');

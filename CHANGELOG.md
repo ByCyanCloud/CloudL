@@ -1,3 +1,47 @@
+## [Unreleased]
+
+### 变更
+
+- **`CloudL.SqlSugar` 新增可选二进制 Guid 存储**：新增 `SqlSugarGuidStorageMode`（`Char36` / `Binary16`）、
+  `SqlSugarGuidStorageOptions` 与 `SqlSugarOptions.GuidStorage`，按 `Identifiers` / `Audit` / `RowVersion`
+  三个角色独立配置；默认全部 `Char36`，不配置时与旧版本行为一致。
+  - 达梦 `Binary16` 使用 `RAW(16)` + `GuidBinaryConverter`（RFC 4122 大端 16 字节），公开
+    `GuidBinaryConverter.ToBytes` / `FromBytes` 供 raw SQL 等场景手动转换。列约定按属性名或列名识别角色
+    （覆盖查询 DTO / 种子行等非实体类型）；对应角色为 Binary16 时，作者显式 `[SugarColumn(ColumnDataType = "...")]`
+    优先，显式二进制类型只接受 16 字节的 `RAW(16)` / `BINARY(16)` / `VARBINARY(16)`，其它二进制长度或 `BLOB` 会在模型映射时报错。
+  - PostgreSQL / SQL Server 保持原生 `uuid` / `uniqueidentifier`，`Binary16` 作为同义模式接受、不安装转换器；
+    MySQL / SQLite / Oracle 等其他 provider 开启 Binary16 会在启动时明确失败（MySQL 尚未完成真库集成验证）。
+  - 新增可空 Guid 比较改写（`NormalizeNullableGuidComparisons` 默认 `true`，仅达梦二进制模式安装）：只在 WHERE
+    条件范围内改写转换器生成的空 GUID 比较（支持包装查询、CTE / 子查询中的 WHERE，不触碰 SET 赋值）。同时新增可选的
+    raw SQL Guid 参数兼容开关 `ConvertRawSqlGuidParameters`（默认 `false`；仅支持达梦且 `Identifiers = Binary16`，
+    其它配置启动失败），按名称跳过仍为文本的审计 / RowVersion 参数以及模型映射时登记的显式 opt-out 文本 Guid 列。
+  - 仓储 `GetByIdAsync`、`DeleteByIdAsync` 改为按主键表达式查询 / 删除；`DeleteAsync` 在二进制标识列模式下改用主键表达式，
+    默认 `Char36` 仍保留 `Deleteable(entity)`（继续触发 SqlSugar 实体级 Data AOP），两种路径都仍收集领域事件。
+    同步补充非 Guid 主键与默认路径 Data AOP 回归。
+- **测试与文档**：新增达梦真库二进制测试（5 个）和离线 Guid 存储测试（40 个）；README / CONTRACT 增加配置、
+  Provider 支持、字节序、兼容边界与达梦实测记录。
+
+### 迁移影响
+
+- **默认零变化**：不配置 `SqlSugarOptions.GuidStorage` 的项目继续使用原有 `CHAR(36)` / 原生 UUID 映射和仓储行为
+  （`DeleteAsync` 仍走 `Deleteable(entity)`，实体级 Data AOP 不变），无需数据库迁移；新增公开 API 为增量。
+- **开启 Binary16 是库结构破坏性变更**：框架不会自动修改表结构或搬迁数据。请先备份，由业务迁移脚本 / 重建将相关
+  Guid 列改为 `RAW(16)` 并转换数据，再切换配置；旧 `CHAR(36)` 表不能只改配置运行。
+- **角色组合**：`Identifiers` 覆盖主键、外键及其它业务 Guid；主键与外键必须使用相同模式。`Audit`、`RowVersion`
+  可独立保持文本或切二进制；在对应角色为 Binary16 时，显式 `[SugarColumn(ColumnDataType)]` 可对个别列 opt-out 或指定二进制类型。
+- **raw SQL 兼容有边界**：`ConvertRawSqlGuidParameters` 默认关闭；开启后仍按参数名跳过文本审计 / 令牌参数，
+  并跳过模型映射时登记的显式 opt-out 文本 Guid 列；与属性 / 列名完全无关的自定义参数名仍可能被误转，生产代码优先用仓储 /
+  表达式或显式二进制参数。该开关现在要求所有 provider 都必须满足“达梦 + `Identifiers = Binary16`”，否则启动失败。
+  直接使用 SqlSugar `InSingle` /
+  `.In(guid)` / 绕过仓储的 `Deleteable(entity)` 及 `SqlQueryAsync<Guid>` 不在兼容范围内；`SqlQueryAsync<Guid>`
+  请改用 `RAWTOHEX` 或 `GuidBinaryConverter.FromBytes`。
+- **二进制模式的删除 AOP**：达梦二进制标识列模式下 `DeleteAsync` 使用主键表达式，SqlSugar 实体级
+  `DataExecuting` / `DataChangesExecuted` 的 `DeleteByObject` 回调不会触发；默认 `Char36` 不受影响。若业务依赖删除侧实体级
+  Data AOP，请评估后再开启二进制标识列。
+- **AOP 占用**：达梦二进制模式在启用 SQL 兼容重写时会设置 `ConnectionConfig.AopEvents.OnExecutingChangeSql`；
+  业务若需自定义 AOP，请组合而非覆盖。
+- **MySQL 尚未开放**：`binary(16)` 需补充真库集成测试后再支持；当前配置会在启动时失败并提示。
+
 ## [0.8.1] - 2026-12-25
 
 > 本版主要是 **模板增强**：框架运行时包（Core / EF Core / SqlSugar / AspNetCore / Time 等）的公开 API 与运行行为较

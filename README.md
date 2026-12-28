@@ -297,6 +297,55 @@ services.AddCloudLEntityFrameworkCore<AppDbContext>(options =>
   `IContextRepository<TContext, TEntity, TKey>` / `IContextUnitOfWork<TContext>` 访问，有独立事务边界。
   同一 `TContext` 重复注册仍会抛异常。
 
+## SqlSugar 二进制 Guid 存储（可选）
+
+`CloudL.SqlSugar` 默认保持历史行为：达梦 / MySQL 的 Guid 列是 36 位字符，PostgreSQL / SQL Server 是原生 UUID。
+如果项目希望把 UUID 以 16 字节存储，可在 `AddCloudLSqlSugar` 中显式开启（默认不变）：
+
+```csharp
+services.AddCloudLSqlSugar(options =>
+{
+    options.ConnectionString = configuration.GetRequiredConnectionString();
+    options.DbType = "Dm";
+    options.IsAutoToUpper = false;
+
+    options.GuidStorage.Identifiers = SqlSugarGuidStorageMode.Binary16; // 主键、外键及其它 Guid 列
+    // Audit / RowVersion 默认仍是 Char36；需要时分别设置：
+    // options.GuidStorage.Audit = SqlSugarGuidStorageMode.Binary16;
+    // options.GuidStorage.RowVersion = SqlSugarGuidStorageMode.Binary16;
+});
+```
+
+| 角色 | 覆盖范围 | 默认 | 达梦 `Binary16` |
+|---|---|---|---|
+| `Identifiers` | 主键、外键及其它 Guid / Guid? 列 | Char36 | `RAW(16)` + 转换器 |
+| `Audit` | `CreatedBy` / `UpdatedBy`（按属性名或 `created_by` / `updated_by` 列名识别） | Char36 | `RAW(16)` + 转换器 |
+| `RowVersion` | `RowVersion`（按属性名或 `row_version` 列名识别） | Char36 | `RAW(16)` + 转换器 |
+
+- 字节序固定为 RFC 4122 大端：`guid.ToByteArray(bigEndian: true)` ↔ `new Guid(bytes, bigEndian: true)`；达梦用
+  `RAWTOHEX("id")` 可直接得到 32 位十六进制。实体、DTO 和接口仍使用 `Guid`，业务代码不需要改类型。
+- **Provider**：达梦 `RAW(16)` 已通过真库验证；PostgreSQL / SQL Server 的 Guid 列本来就是原生 UUID，`Binary16`
+  与 `Char36` 等价且不安装转换器；MySQL 的 `binary(16)` 尚未完成真库验证，开启会启动失败；SQLite / Oracle 等暂不支持 Binary16。
+- **显式类型优先**（对应角色为 `Binary16` 时）：`[SugarColumn(ColumnDataType = "...")]` 声明为 `CHAR(36)` 等非二进制类型时
+  该列 opt-out；声明为 `RAW(16)` / `BINARY(16)` / `VARBINARY(16)`（必须 16 字节）时沿用作者类型并挂转换器；
+  声明为其它二进制长度（如 `RAW(32)`）或 `BLOB` 会报错。角色保持 `Char36` 时不会启用二进制转换器。
+- **框架不迁移数据库**：它负责 ORM 映射与 SQL 兼容，不负责把现有 `CHAR(36)` 表改成 `RAW(16)`。DDL 与数据迁移由业务迁移脚本完成；
+  先备份，旧库不能只切配置。
+- **可空比较与旧 raw SQL**：`NormalizeNullableGuidComparisons`（默认 `true`）只在 WHERE 条件范围内把转换器生成的空
+  `@__guid_N` 改写为 `IS NULL` / `IS NOT NULL`（支持包装查询、CTE 与子查询中的 WHERE，不触碰 SET 赋值）。
+  `ConvertRawSqlGuidParameters` 默认为 `false`，仅支持达梦且 `Identifiers = Binary16`（其它 provider 配置会启动失败）；
+  开启后，仍为文本的审计 / RowVersion 参数以及显式 opt-out 的文本 Guid 列会按属性名 / 列名跳过（如 `@CreatedBy`、
+  `@RowVersion`、`@LegacyId`）。新代码优先用仓储 / 表达式，或直接传 `GuidBinaryConverter.ToBytes(...)`。
+- **直接使用 SqlSugar 的边界**：二进制主键请通过 `IRepository<,>` / 表达式查询。框架已把 `GetByIdAsync`、`DeleteByIdAsync`
+  改为表达式条件，`DeleteAsync` 在二进制标识列模式也改用表达式；直接调用 `InSingle`、`Deleteable(entity)`、`.In(Guid)`
+  或 `SqlQueryAsync<Guid>` 不保证兼容。
+  标量读取用 `RAWTOHEX("id")` + `Guid.Parse`，或 `byte[]` + `GuidBinaryConverter.FromBytes`；raw SQL 映射到实体 / DTO 时可正常使用转换器。
+- **删除与 Data AOP**：默认 `Char36` 下 `DeleteAsync` 仍走 `Deleteable(entity)`，保留 SqlSugar 实体级 `DataExecuting` /
+  `DataChangesExecuted` 回调；达梦二进制标识列模式为匹配 16 字节主键改用表达式删除，此时这两个实体级删除回调不会触发。
+- **主键与外键必须使用相同模式**；`Audit`、`RowVersion` 可以独立于 `Identifiers` 配置。
+
+完整契约、达梦实测记录与迁移影响见 [CONTRACT.md](CONTRACT.md) 与 [CHANGELOG.md](CHANGELOG.md)。
+
 ## 模板包（dotnet new）
 
 业务项目骨架以**模板包**形式发布，任何机器上一条命令即可使用：

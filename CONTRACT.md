@@ -130,6 +130,9 @@
 | 并发令牌 | `row_version`（`IsConcurrencyToken`），更新时自动推进 |
 | 表名 | 由业务实体配置决定，框架不干预 |
 
+> 可选：`CloudL.SqlSugar` 支持通过 `SqlSugarOptions.GuidStorage` 把 Guid 列显式配置为 16 字节二进制（达梦 `RAW(16)`，
+> 默认仍是既有映射）。该能力不改 EF 约定；详见「SqlSugar 持久化 › Guid 存储模式」。
+
 ⚠️ **改动这一节的任何一条，都意味着每个业务项目都要重新生成迁移**。
 因此：只在 **major** 版本动，并在 CHANGELOG 的「迁移影响」中明确写出需要执行 `dotnet ef migrations add`。
 
@@ -155,7 +158,7 @@
 
 - 🔒 数据库约定与配置键 → 只在 major 动，且必须写迁移说明；
 - ⛔ 公开类型/成员/接口 → 由 ApiCompat 拦，破了就要在抑制文件里登记**理由**；
-- 行为契约 → 先改框架测试（257 个用例：253 通过 + 4 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
+- 行为契约 → 先改框架测试（306 个用例：297 个离线通过 + 9 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
 - 模板生成的文件 → 改动要能被第 4 步的比对脚本发现（保持文件路径稳定，别随意重命名）；
 - 框架与模板**共同引用**的第三方包（如 `Serilog.AspNetCore`）→ 两边必须同步升级。
 
@@ -259,6 +262,40 @@ services.AddCloudLSqlSugar(options =>
 - 📌 **规律**：EF 靠配置声明的元数据（忽略成员如 `DomainEvents`、主键 `Id`），SqlSugar 侧都在 `SqlSugarModule` 的 `EntityService` 里**显式声明过一次** —— 框架基类新增非持久化成员时，**两边都要处理**。
 - 迁移方式（方案 C）：开发期可用 `EnableInitTables`（需同时设置 `InitTablesEntityTypes`，留空会**启动即失败**）；生产用**版本化 SQL 脚本 + 迁移记录表**，执行器是 `SqlSugarMigrationRunner`（**已实现但未注册进 DI**，请自行 `new SqlSugarMigrationRunner(client)` 并调用 `MigrateAsync(脚本目录)`）。
 
+### Guid 存储模式（可选二进制 UUID）
+
+`SqlSugarOptions.GuidStorage` 按列角色分别控制，**默认全部 `Char36`：不配置时与旧版本行为一致**；存储方式变化不影响实体 / DTO / 接口中的 `Guid` 类型。
+
+```csharp
+services.AddCloudLSqlSugar(options =>
+{
+    options.ConnectionString = ...;
+    options.DbType = "Dm";
+    options.IsAutoToUpper = false;
+    options.GuidStorage.Identifiers = SqlSugarGuidStorageMode.Binary16; // 主键 + 其它业务 Guid/外键
+    // options.GuidStorage.Audit = SqlSugarGuidStorageMode.Binary16;      // CreatedBy / UpdatedBy
+    // options.GuidStorage.RowVersion = SqlSugarGuidStorageMode.Binary16; // RowVersion
+    // options.GuidStorage.ConvertRawSqlGuidParameters = true;            // 仅旧 raw SQL 兼容需要
+});
+```
+
+| 角色 | 覆盖范围 | 默认 | 达梦 `Binary16` |
+|---|---|---|---|
+| `Identifiers` | `Entity<Guid>.Id`，以及其它未归类的 Guid / Guid?（外键、引用 ID、DTO / 种子行 ID） | `Char36` | `RAW(16)` + `GuidBinaryConverter` |
+| `Audit` | 属性名或列名为 `CreatedBy` / `UpdatedBy`（含 `created_by` / `updated_by`） | `Char36` | `RAW(16)` + `GuidBinaryConverter` |
+| `RowVersion` | 属性名或列名为 `RowVersion`（含 `row_version`） | `Char36` | `RAW(16)` + `GuidBinaryConverter` |
+
+- **字节序**：固定 RFC 4122 大端（`Guid.ToByteArray(bigEndian: true)` / `new Guid(bytes, bigEndian: true)`），与达梦 `RAWTOHEX("id")` 的 32 位十六进制一一对应。不要用默认 `new Guid(bytes)` 读取：那是混合小端布局，会得到另一个 UUID。
+- **列映射与显式类型**：二进制 Guid 列由 `EntityService` 设置 `RAW(16)`、`Length = 0` 和 `SqlParameterDbType = typeof(GuidBinaryConverter)`。对应角色启用 `Binary16` 时，显式 `[SugarColumn(ColumnDataType = "...")]` 优先——声明 `CHAR(36)` 等非二进制类型即该列 opt-out（不挂转换器）；声明为 `RAW(16)` / `BINARY(16)` / `VARBINARY(16)` 时沿用作者类型并挂转换器；其它二进制长度（如 `RAW(32)`、`BINARY(20)`）或 `BLOB` 会在模型映射时抛错，避免写入 16 字节而列宽不符。角色保持 `Char36` 时不会自动启用二进制转换器，也不校验作者显式类型。主键与外键必须使用同一模式；同一角色内混用列类型不受支持（显式 opt-out 的个别列除外）。
+- **Provider 支持与启动校验**：达梦 `RAW(16)` 已通过真库验证；PostgreSQL / SQL Server 的 Guid 列本来就是原生 `uuid` / `uniqueidentifier`，`Binary16` 等价于 `Char36` 且**不安装转换器**。MySQL 的 `binary(16)` 尚未完成真库集成验证，当前版本开启 Binary16 会在启动时明确失败；SQLite / Oracle 等也不支持 Binary16。校验发生在创建 `SqlSugarScope` 之前。
+- **不迁移数据库**：框架只负责 ORM 映射与 SQL 兼容，不会把已有 `CHAR(36)` 表自动改成 `RAW(16)`，也不搬迁数据。业务必须先备份，再通过迁移脚本 / 重建完成 DDL 与数据转换，然后才能切换配置；不能只改配置运行旧表。默认 `Char36` 项目升级包后无需数据库迁移。
+- **仓储键路径**：`GetByIdAsync` / `DeleteByIdAsync` 已从 `InSingleAsync` / `.In(id)` 改为按 `Id` 的表达式查询 / 删除，**默认 `Char36` 的 `DeleteAsync` 仍保留 `Deleteable(entity)`**，以继续触发 SqlSugar 实体级 `DataExecuting` / `DataChangesExecuted` 回调；仅达梦二进制标识列模式的 `DeleteAsync` 改用主键表达式，避免内联带连字符 UUID 字面量（此时这两个实体级删除回调不会触发，领域事件仍正常收集）。`DeleteAsync` 两种路径都仍收集领域事件。非 Guid 主键（int / string）的 Get / Delete 均有回归测试。
+- **可空 Guid 比较**：SqlSugar 对带转换器的 `x.NullableFk == null` 会生成 `col = @__guid_N` + NULL 参数（三值逻辑下永不匹配）。`NormalizeNullableGuidComparisons` 默认 `true`，仅在达梦启用二进制转换器时安装：只在 WHERE 条件范围内把空 `@__guid_N` 的 `=` / `<>` / `!=` 改写为 `IS NULL` / `IS NOT NULL`。扫描器忽略字符串、带引号标识符与注释中的 `WHERE`，范围覆盖包装查询（如 `ExistsAsync` 的分页子查询）、CTE 和子查询中的 WHERE，在匹配右括号或同层 `GROUP BY` / `ORDER BY` / `HAVING` / `UNION` / `LIMIT` 等子句处结束；SET 赋值、VALUES、ON 等其它位置不受影响。
+- **旧 raw SQL 参数兼容**：`ConvertRawSqlGuidParameters` 默认 `false`。开启后通过 `OnExecutingChangeSql` 把 Guid 参数转成 16 字节并设置 `DbType = Binary` / `Size = 16`；**仅支持达梦且 `Identifiers = Binary16`**，其它 provider 或 Dm + `Identifiers = Char36` 配置会启动失败。仍为文本的 `Audit` / `RowVersion` 参数按名称跳过（如 `@CreatedBy`、`@ExpectedRowVersion`、`@RowVersion0`）；模型映射时登记的所有文本 Guid 列（含显式 opt-out 列）也按属性名 / 列名跳过（参数名可带 SqlSugar 的数字后缀，如 `LegacyId0`；登记发生在模型首次映射时，若首条 raw SQL 早于模型映射访问文本 opt-out 列，请显式传二进制参数）。参数名若与属性 / 列名完全无关（例如把文本 `created_by` 参数命名为 `@ActorId`），仍可能被误转，因此新代码应优先用仓储 / 表达式或显式传 `GuidBinaryConverter.ToBytes(guid)`。参数匹配也作用于 ORM 自动生成的 Guid 参数；达梦测试覆盖了 raw SQL 更新、DTO / 实体映射、显式 opt-out 列和 ORM 更新在开启该开关时的组合。
+- **直接使用 SqlSugar 的边界**：`.InSingleAsync(guid)`、`.In(guid)`、绕过仓储的 `Deleteable(entity)` 可能生成带连字符 UUID 的内联字面量或未转换 Guid 参数，框架不提供全局字面量改写；请走 `IRepository` / 表达式查询。`SqlQueryAsync<Guid>` 直接读取二进制列不可用（标量结果不经过列转换器）：用 `SELECT RAWTOHEX("id") ...` 后 `Guid.Parse`，或用 `byte[]` + `GuidBinaryConverter.FromBytes`；raw SQL 映射到实体 / DTO 时转换器生效。
+- **AOP 占用**：达梦二进制模式需要 SQL 兼容重写时（默认 `NormalizeNullableGuidComparisons = true` 即会启用）会占用 `ConnectionConfig.AopEvents.OnExecutingChangeSql`；若业务需要自定义该事件，请组合框架回调，不要直接覆盖。
+- **测试覆盖**：`DmBinaryGuidTests`（5 个真库用例：列约定与显式类型、仓储 CRUD / 可空比较 / 乐观锁 / 删除、raw SQL 参数与 DTO 映射、全部角色二进制、标识列文本 + 审计 / RowVersion 二进制）与 `SqlSugarGuidStorageTests`（40 个离线用例：默认值、转换器、启动校验、列角色与兼容重写）。另补默认路径 Data AOP 与仓储键回归（`SqlSugarRepositoryKeyTests`、`SqlSugarDomainEventTests`）。
+
 ---
 
 ## 达梦（DM）：EF Core 提供程序（CloudL.EntityFrameworkCore.Dm）
@@ -316,9 +353,19 @@ services.AddCloudLEntityFrameworkCore<AppDbContext>(options =>
 | 表结构与实体对不齐、反复 ALTER | SqlSugar 默认 `varchar(36)` 与 EF 建出的 Guid 列类型不一致 | 按 provider 对齐：达梦 `CHAR(36)` / PostgreSQL `uuid` / SqlServer `uniqueidentifier` / MySql `char(36)` |
 | 作者写了 `[SugarColumn(ColumnDataType="NVARCHAR2(256)", Length=200)]` 仍报语法错 | 归零 `Length` 的规则此前只覆盖「框架自己写的类型串」，作者显式写的类型串漏网 | 规则改为按**类型串是否自带括号**统一判断（作者写法与框架写法一视同仁），迁移历史表实体也走这条规则 |
 | 版本号（脚本文件名）被截断成 256 | 历史表 `VERSION` 未声明 `Length`，只能吃默认的 `AppConstants.DefaultStringMaxLength` | `SchemaHistoryRow.Version` 显式 `Length = 512`（约定会把它拼进类型串，再把 `column.Length` 归零） |
+| 二进制 UUID 写入后数据损坏 / 查不到 | DmProvider 把 `Guid` 参数当字符串绑定到 `RAW(16)`，会把 36 位文本前 16 字节写入二进制列 | `GuidStorage.Identifiers = Binary16`，由 `GuidBinaryConverter` 统一大端 16 字节写入；不要绕过转换器直接绑 Guid |
+| `x.NullableFk == null` 永远查不到行 | SqlSugar 对转换器列生成 `= @__guid_N` + NULL 参数 | 保持 `NormalizeNullableGuidComparisons = true`（默认）；手写 SQL 则直接写 `IS NULL` |
+| 二进制主键的 `GetByIdAsync` / `DeleteAsync` 匹配不到 | 旧实现走 `InSingle` / `Deleteable(entity)`，会生成内联带连字符 UUID 字面量 | 框架已改为按主键表达式；直接调用 SqlSugar 的 `InSingle` / `Deleteable(entity)` 仍不受支持，请走仓储 |
+| 默认 `Char36` 下 `DeleteAsync` 的实体级 Data AOP 不再触发 | 表达式删除不带实体对象，`Deleteable(entity)` 的 `DataExecuting` / `DataChangesExecuted` 不会执行 | 默认路径保留 `Deleteable(entity)`；只有达梦二进制标识列模式改用表达式删除，此时这两个回调不触发（领域事件仍收集） |
+| Guid 列显式 `RAW(32)` / `BINARY(20)` / `BLOB` 在 Binary16 下模型映射报错 | 转换器固定写 16 字节，不允许列宽不一致 | 显式二进制类型只支持 `RAW(16)` / `BINARY(16)` / `VARBINARY(16)`；改用文本类型则 opt-out |
+| `SqlQueryAsync<Guid>` 读二进制列失败 | 标量查询不经过列转换器，返回的是 16 字节 | `SELECT RAWTOHEX("id")` 后 `Guid.Parse`，或 `byte[]` + `GuidBinaryConverter.FromBytes` |
+| 用 `new Guid(bytes)` 读出的值与写入不同 | .NET 默认混合小端布局 | 框架统一 `bigEndian: true`；手写转换也必须一致 |
+| MySQL 开启 Binary16 启动失败 | MySQL `binary(16)` 尚未完成真库集成验证 | 保持 `Char36`；等后续版本实测开放 |
 
-**验证覆盖（如实标注）**：达梦的**专有**行为（`NVARCHAR2(n)` 按字符计、`CHAR(36)` 主键列、`CASE_SENSITIVE` 下的标识符大小写、
-主键列恒 `NOT NULL`、迁移历史表能否在真库上建出来）**只有连上真库才能验证**。这些用例（`DmDatabaseTests`）
+**验证覆盖（如实标注）**：达梦的**专有**行为（`NVARCHAR2(n)` 按字符计、默认 `CHAR(36)` 主键列、可选 `RAW(16)` 二进制 Guid 列、
+`CASE_SENSITIVE` 下的标识符大小写、主键列恒 `NOT NULL`、迁移历史表能否在真库上建出来、二进制主键的可空比较 / raw SQL 参数 / 乐观锁）
+**只有连上真库才能验证**。这些用例（`DmDatabaseTests` 4 个、`DmBinaryGuidTests` 5 个）
 **只在配置了环境变量 `CLOUDL_DM_CONNECTION` 时才会被验证**；未配置时它们在测试汇总里显示为 **Skipped**（不是静默通过），
 因此 **CI 上没有达梦实例 —— CI 的绿不代表达梦专有路径被验证过**。离线（SQLite）只能覆盖与 provider 无关的
-列约定（主键 / 可空性 / `[NotPersisted]` 忽略 / `Length` 归零后建表 SQL 不出现 `)(`）。
+列约定（主键 / 可空性 / `[NotPersisted]` 忽略 / `Length` 归零后建表 SQL 不出现 `)(`），以及 `SqlSugarGuidStorageTests`（40 个）
+的转换器、启动校验、列角色识别与 SQL 重写。**MySQL 的 `binary(16)` 尚未做真库验证**，因此当前版本直接拒绝开启 Binary16。

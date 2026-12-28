@@ -50,6 +50,9 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
     /// <summary>注入的墙上钟；手工构造未提供时回退旧静态口径。</summary>
     protected ICloudLClock Clock { get; }
 
+    /// <summary>是否使用二进制标识列（只有达梦 Binary16 模式需要表达式删除；默认 Char36 保留实体级 Data AOP）。</summary>
+    private readonly bool _usesBinaryIdentifierKeys;
+
     /// <summary>构造仓储（可选工作单元；DI 会自动选择可解析参数最多的构造函数）。</summary>
     public SqlSugarRepository(ISqlSugarClient client, SqlSugarUnitOfWork? unitOfWork = null)
         : this(client, unitOfWork, null, null)
@@ -79,6 +82,7 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
         UnitOfWork = unitOfWork;
         CurrentUser = currentUser;
         Clock = clock ?? CloudLClock.Default;
+        _usesBinaryIdentifierKeys = SqlSugarGuidStorageRegistry.UsesBinaryIdentifierKeys(client);
     }
 
     /// <summary>实体查询对象。</summary>
@@ -86,7 +90,7 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
 
     /// <inheritdoc />
     public virtual async Task<TEntity?> GetByIdAsync(TKey id, CancellationToken cancellationToken = default)
-        => await Client.Queryable<TEntity>().InSingleAsync(id).ConfigureAwait(false);
+        => await Queryable.Where(BuildIdPredicate(id)).FirstAsync().ConfigureAwait(false);
 
     /// <inheritdoc />
     public virtual async Task<IReadOnlyList<TEntity>> FindAsync(
@@ -217,18 +221,32 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// 默认 <c>Char36</c> 保留 <c>Deleteable(entity)</c>，使 SqlSugar 的实体级 <c>DataExecuting</c> /
+    /// <c>DataChangesExecuted</c> 回调继续触发；二进制标识列（达梦）则改用主键表达式，以便转换器绑定 16 字节参数。
+    /// </remarks>
     public virtual async Task DeleteAsync(TEntity entity, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entity);
 
-        await Client.Deleteable(entity).ExecuteCommandAsync().ConfigureAwait(false);
+        var id = entity.Id;
+
+        if (_usesBinaryIdentifierKeys)
+        {
+            // Deleteable(entity) 会生成内联 Guid 字面量，二进制 UUID 列无法直接比较。
+            await Client.Deleteable<TEntity>().Where(BuildIdPredicate(id)).ExecuteCommandAsync().ConfigureAwait(false);
+        }
+        else
+        {
+            await Client.Deleteable(entity).ExecuteCommandAsync().ConfigureAwait(false);
+        }
 
         await CollectEventsAsync(entity, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public virtual async Task DeleteByIdAsync(TKey id, CancellationToken cancellationToken = default)
-        => await Client.Deleteable<TEntity>().In(id).ExecuteCommandAsync().ConfigureAwait(false);
+        => await Client.Deleteable<TEntity>().Where(BuildIdPredicate(id)).ExecuteCommandAsync().ConfigureAwait(false);
 
     /// <inheritdoc />
     public virtual async Task<int> CountAsync(
@@ -348,6 +366,23 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
     }
 
     private static readonly ConcurrentDictionary<Type, PropertyInfo[]> WallClockProperties = new();
+
+    private static readonly PropertyInfo IdProperty =
+        typeof(Entity<TKey>).GetProperty(nameof(Entity<TKey>.Id))!;
+
+    /// <summary>
+    /// 用主键构造表达式条件。手写 <see cref="Expression.Equal(Expression, Expression)"/> 是为了支持任意 TKey
+    /// （泛型参数无法直接使用 <c>==</c>），同时让 SqlSugar 按列元数据应用 Guid 转换器，而不是内联键字面量。
+    /// </summary>
+    private static Expression<Func<TEntity, bool>> BuildIdPredicate(TKey id)
+    {
+        var entity = Expression.Parameter(typeof(TEntity), "entity");
+        var body = Expression.Equal(
+            Expression.Property(entity, IdProperty),
+            Expression.Constant(id, typeof(TKey)));
+
+        return Expression.Lambda<Func<TEntity, bool>>(body, entity);
+    }
 
     /// <summary>插入前准备：补齐主键，并按 EF 侧语义填充审计人字段。</summary>
     private void PrepareForInsert(TEntity entity)
