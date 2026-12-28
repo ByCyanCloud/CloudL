@@ -300,15 +300,11 @@ services.AddCloudLEntityFrameworkCore<AppDbContext>(options =>
 ## SqlSugar 二进制 Guid 存储（可选）
 
 `CloudL.SqlSugar` 默认保持历史行为：达梦 / MySQL 的 Guid 列是 36 位字符，PostgreSQL / SQL Server 是原生 UUID。
-如果项目希望把 UUID 以 16 字节存储，可在 `AddCloudLSqlSugar` 中显式开启（默认不变）：
+如果项目希望把 UUID 以 16 字节存储，可在现有 `AddCloudLSqlSugar` 配置中加入以下设置（默认不变）：
 
 ```csharp
 services.AddCloudLSqlSugar(options =>
 {
-    options.ConnectionString = configuration.GetRequiredConnectionString();
-    options.DbType = "Dm";
-    options.IsAutoToUpper = false;
-
     options.GuidStorage.Identifiers = SqlSugarGuidStorageMode.Binary16; // 主键、外键及其它 Guid 列
     // Audit / RowVersion 默认仍是 Char36；需要时分别设置：
     // options.GuidStorage.Audit = SqlSugarGuidStorageMode.Binary16;
