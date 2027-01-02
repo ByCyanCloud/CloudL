@@ -80,6 +80,7 @@ CloudL/
 ├── build/pack.ps1                 # 打包脚本：pack + 推本地源 + 装模板
 ├── src/                           # 十六个框架包（含兼容元包）
 ├── tests/                         # 单元测试 + 模板冒烟测试
+├── benchmarks/                    # 独立的 BenchmarkDotNet 性能基准，不随框架打包
 ├── packaging/CloudL.Templates/    # dotnet new 模板包（内容为 template/，九层业务骨架）
 └── local-feed/                    # 本机 NuGet 源（打包输出）
 ```
@@ -97,6 +98,27 @@ pwsh ./build/pack.ps1
 dotnet new cloudl -n SmokeTest -o ./artifacts/smoke
 dotnet build ./artifacts/smoke
 ```
+
+### 性能基准
+
+使用 .NET 10 SDK 和 PowerShell 7，运行时无需外部数据库。基准项目参与解决方案构建，但普通构建和测试不会执行性能测量。
+
+```powershell
+pwsh ./build/benchmark.ps1 -Job Dry                    # 快速验证，不用于性能比较
+pwsh ./build/benchmark.ps1                             # Short：全部场景，适合初步比较
+pwsh ./build/benchmark.ps1 -Job Default -Filter '*EfSave*' # 完整测量指定模块
+```
+
+每次运行在 `artifacts/benchmarks/<模式>-<时间>/results/` 生成汇总 Markdown 报告。对比时使用同一机器、运行时、模式和参数，结合 Mean、Error 和 Allocated 判断。
+
+| 筛选词 | 每次操作的范围 |
+|---|---|
+| `*RefreshToken*` | 100 / 1,000 / 10,000 条的整批写入、写入后消费或写入后按用户撤销。每轮重建存储，固定时钟，排除等待过期的影响 |
+| `*DomainEvent*` | 单个事件，0 / 1 / 5 / 20 个空处理器，包含 DI 解析，关闭日志 |
+| `*EfSave*` | 跟踪 10 / 100 / 1,000 个实体时，无变更保存或更新一行 |
+| `*SqlSugar*` | 主键查询或写入 UTC 时间字段，包含仓储和 SQL 执行 |
+
+两组 ORM 基准使用各自的内存 SQLite，建表和初始化数据不计入测量。结果不代表生产数据库或 HTTP 吞吐量。当前 SqlSugarCore 包被识别为未优化程序集，因此基准入口关闭了 BenchmarkDotNet 的优化标记校验并拒绝 Debug 运行；比较 SqlSugar 时请保持包版本一致。
 
 ## 版本与发布
 

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="BenchmarkDotNet" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" />
+    <ProjectReference Include="../../src/CloudL.Application/CloudL.Application.csproj" />
+    <ProjectReference Include="../../src/CloudL.AspNetCore.Security/CloudL.AspNetCore.Security.csproj" />
+    <ProjectReference Include="../../src/CloudL.EntityFrameworkCore/CloudL.EntityFrameworkCore.csproj" />
+    <ProjectReference Include="../../src/CloudL.SqlSugar/CloudL.SqlSugar.csproj" />
+  </ItemGroup>
+</Project>

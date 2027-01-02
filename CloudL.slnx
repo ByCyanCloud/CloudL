@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/CloudL.Benchmarks/CloudL.Benchmarks.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/CloudL.Domain.Shared/CloudL.Domain.Shared.csproj" />
     <Project Path="src/CloudL.Domain/CloudL.Domain.csproj" />
