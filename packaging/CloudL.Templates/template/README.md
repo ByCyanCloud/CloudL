@@ -2,8 +2,9 @@
 
 基于 **CloudL 框架**（NuGet 包）的 DDD 九层 Web API 业务骨架，目标框架 .NET 10。
 
-> 持久化 ORM 在生成时由 `--orm` 选择：`ef`（默认，Entity Framework Core）或 `sqlsugar`（SqlSugar）。
-> 本骨架只包含其中一个持久化层项目。
+> 持久化 ORM 在生成时由 `--orm` 选择：`ef`（默认，Entity Framework Core）或 `sqlsugar`（SqlSugar）；
+> 数据库由 `--database` 选择：`postgresql`（默认）/ `sqlserver` / `dm` 同时支持两套 ORM，
+> `mysql` / `sqlite` / `oracle` 当前仅支持 SqlSugar 版。本骨架只包含其中一个持久化层项目。
 
 > 本 README 由模板生成，请按项目实际情况修改。
 
@@ -85,6 +86,12 @@ dotnet new cloudl -n MyApp --frameworkVersion 1.2.0
 
 # 需要 SqlSugar 版本时：
 dotnet new cloudl -n MyApp --frameworkVersion 0.9.0 --orm sqlsugar
+
+# 指定数据库提供程序（EF Core 支持 postgresql / sqlserver / dm）：
+dotnet new cloudl -n MyApp --frameworkVersion 0.9.0 --orm ef --database sqlserver
+
+# SqlSugar 额外支持 mysql / sqlite / oracle：
+dotnet new cloudl -n MyApp --frameworkVersion 0.9.0 --orm sqlsugar --database mysql
 ```
 
 模板默认使用浮动版本（`0.9.*`，即 0.9 线），便于本地开发始终取到最新构建；
@@ -119,7 +126,7 @@ dotnet nuget add source <框架仓库路径>/local-feed -n cloudl-local
 上线前请务必处理 `src/TemplateProject.Web/appsettings.json`：
 
 - `ConnectionStrings:Default` —— 数据库连接串；
-- `SqlSugar:DbType`（仅 SqlSugar 版）—— SqlSugar 数据库类型枚举名（默认 `PostgreSQL`）；`SqlSugar:EnableInitTables` 仅开发期可设为 `true`，生产保持 `false`；
+- `SqlSugar:DbType`（仅 SqlSugar 版）—— SqlSugar 数据库类型枚举名（由生成时的 `--database` 设置，默认 `PostgreSQL`）；`SqlSugar:EnableInitTables` 仅开发期可设为 `true`，生产保持 `false`；
 - `Jwt:SecretKey` —— **生产环境必须通过环境变量注入**（至少 32 字符），不要提交到仓库；
 - `Cors:AllowedOrigins` —— 前端来源白名单；
 - `Logging:RevealSensitiveDataInLogs` —— **⚠️ 生产环境建议显式改为 `false`**，否则日志会包含明文凭据
@@ -155,20 +162,21 @@ dotnet run --project src/TemplateProject.DbMigrator
 如需让 `dotnet ef` 通过 Web 主机的依赖注入来构造 `DbContext`，请给 Web 项目也加上
 `Microsoft.EntityFrameworkCore.Design`，并追加 `--startup-project src/TemplateProject.Web`。
 
-## 换数据库（EF Core 版：PostgreSQL / SQL Server）
+## 换数据库（EF Core 版：PostgreSQL / SQL Server / 达梦）
 
-框架把数据库提供程序拆成了独立包，**核心包与数据库无关**。本模板默认 PostgreSQL：
+生成时用 `--database postgresql|sqlserver|dm` 选择（默认 PostgreSQL）；生成后也可按下表手动替换：
 
-| 位置 | PostgreSQL（默认） | SQL Server |
-|---|---|---|
-| 1. 包引用 | `CloudL.EntityFrameworkCore.PostgreSql` | `CloudL.EntityFrameworkCore.SqlServer` |
-| 2. 运行时装配 | `options.UseCloudLPostgreSql(connectionString)` | `options.UseCloudLSqlServer(connectionString)` |
-| 3. 设计时工厂 | 同上 | 同上 |
+| 位置 | PostgreSQL（默认） | SQL Server | 达梦 |
+|---|---|---|---|
+| 1. 包引用 | `CloudL.EntityFrameworkCore.PostgreSql` | `CloudL.EntityFrameworkCore.SqlServer` | `CloudL.EntityFrameworkCore.Dm` |
+| 2. 运行时装配 | `options.UseCloudLPostgreSql(connectionString)` | `options.UseCloudLSqlServer(connectionString)` | `options.UseCloudLDm(connectionString)` |
+| 3. 设计时工厂 | 同上 | 同上 | 同上 |
 
 - 包引用在 `src/<项目>.EntityFrameworkCore/<项目>.EntityFrameworkCore.csproj`；
 - 装配位置：`ProjectEntityFrameworkCoreModule` 与 `Data/DesignTimeDbContextFactory`（各一行）；
-- 连接串都是 `ConnectionStrings:Default`，两种数据库共用。
+- 连接串都是 `ConnectionStrings:Default`，各数据库共用。
 - 不同数据库提供程序生成的迁移**不通用**：换库后请删掉 `Migrations` 目录并重新生成初始迁移。
+- EF Core 版没有 MySQL / SQLite / Oracle 提供程序包；若使用 `--orm ef --database mysql|sqlite|oracle`，编译时会给出明确错误。
 
 ## 数据库初始化与迁移（SqlSugar）
 
@@ -179,7 +187,9 @@ dotnet run --project src/TemplateProject.DbMigrator
 
 ## 换数据库（SqlSugar）
 
-- 修改 `src/TemplateProject.Web/appsettings.json` 中的 `SqlSugar:DbType`（`PostgreSQL` / `SqlServer` / `MySql` / `Dm` / `Sqlite` / `Oracle` 等）
+- 生成时用 `--database postgresql|sqlserver|dm|mysql|sqlite|oracle` 选择（默认 `postgresql`），模板会设置 `SqlSugar:DbType` 与开发环境连接串示例；
+  生成后也可修改 `src/TemplateProject.Web/appsettings.json` 中的 `SqlSugar:DbType`
+  （`PostgreSQL` / `SqlServer` / `MySql` / `Dm` / `Sqlite` / `Oracle` 等）
   与 `ConnectionStrings:Default`。
 - `SqlSugar:IsAutoToUpper` 控制标识符是否转大写，请按目标实例与建表时的大小写设置（例如达梦 `CASE_SENSITIVE=1` 且库表为小写时应设为 `false`）。
 - 不同数据库的迁移脚本不通用，换库后请重新准备对应数据库的版本化 SQL 脚本。

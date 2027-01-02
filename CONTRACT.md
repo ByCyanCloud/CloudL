@@ -158,7 +158,7 @@
 
 - 🔒 数据库约定与配置键 → 只在 major 动，且必须写迁移说明；
 - ⛔ 公开类型/成员/接口 → 由 ApiCompat 拦，破了就要在抑制文件里登记**理由**；
-- 行为契约 → 先改框架测试（311 个用例：302 个离线通过 + 9 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
+- 行为契约 → 先改框架测试（312 个用例：303 个离线通过 + 9 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
 - 模板生成的文件 → 改动要能被第 4 步的比对脚本发现（保持文件路径稳定，别随意重命名）；
 - 框架与模板**共同引用**的第三方包（如 `Serilog.AspNetCore`）→ 两边必须同步升级。
 
@@ -178,7 +178,9 @@
 
 **ORM 的选择发生在创建项目时**（一个项目只装一套 ✓），而不是运行时。
 模板支持 `dotnet new cloudl --orm ef`（默认，生成 `*.EntityFrameworkCore`）或 `--orm sqlsugar`
-（生成 `*.SqlSugar`）；一次只生成其中一套持久化项目。已有项目切换 ORM 仍需手工迁移代码与表结构，不能靠重新生成覆盖。
+（生成 `*.SqlSugar`）；`--database postgresql|sqlserver|dm|mysql|sqlite|oracle`（默认 `postgresql`）选择数据库，
+EF Core 版当前仅支持 `postgresql|sqlserver|dm`（MySQL/SQLite/Oracle 仅 SqlSugar 版支持）。一次只生成其中一套持久化项目。
+已有项目切换 ORM 仍需手工迁移代码与表结构，不能靠重新生成覆盖。
 
 **过渡期若必须分模块/分表并用**，需同时满足：不同表集、不同事务边界、**只有一套负责建表改表**。
 
@@ -214,6 +216,8 @@ public interface IUserRepository : IEfCoreRepository<User, Guid> { }
 Context 是**主 Context**（默认 `FrameworkDbContext` 别名、`IRepository<,>`、`IUnitOfWork` 都绑定它，保持旧项目行为）。
 后续 Context 用绑定其类型的 `IContextRepository<TContext,TEntity,TKey>` 与 `IContextUnitOfWork<TContext>` 访问，
 各自拥有独立事务边界；同一 `TContext` 重复注册仍抛异常。SqlSugar 包仍只支持单 Context。
+`AddCloudLEntityFrameworkCore<TContext>` 提供 `Action<IServiceProvider, DbContextOptionsBuilder>` 重载，可从容器解析
+动态连接串/租户路由等依赖；原有 `Action<DbContextOptionsBuilder>` 重载保持不变。
 
 **升级提示（重要）**：`GetQueryable()` 与 `ToListAsync(IQueryable<>)` 已从 `IRepository` **移到** `IEfCoreRepository`。
 若你的仓储接口继承了 `IRepository` **且**应用层调用过这两个方法，升级后会**编译报错**（不会静默失效）——

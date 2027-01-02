@@ -26,7 +26,7 @@
 | `CloudL.AspNetCore.Logging` | 从 AspNetCore 拆出的独立日志包：`ISensitiveDataLogPolicy`、`SensitiveDataRedactor`、请求日志入口与 `AddCloudLSensitiveDataLogging`；主包仍通过它提供同一能力 |
 | `CloudL.AspNetCore.Security` | 从 AspNetCore 拆出的安全实现包：JWT 选项/令牌服务、当前用户、PBKDF2 密码哈希、Refresh Token 存储、登录失败保护、`AddCloudLAccountSecurity` 与 `AddCloudLJwtAuthentication`（含统一 401/403 响应） |
 | `CloudL.AspNetCore.Web` | 从 AspNetCore 拆出的 Web 交付约定包：`ApiResponse`、异常映射中间件、验证过滤器、JSON 约定、MVC/CORS/限流/Swagger、`WebServiceCollectionExtensions`、`WebApplicationBuilderExtensions`；主包旧入口保留并委托 |
-| `CloudL.Templates` | `dotnet new` 模板（九层业务骨架），短名 `cloudl`；`--orm ef`（默认）/ `--orm sqlsugar` 二选一；`dotnet new install CloudL.Templates` |
+| `CloudL.Templates` | `dotnet new` 模板（九层业务骨架），短名 `cloudl`；`--orm ef/sqlsugar` 与 `--database postgresql/sqlserver/dm/mysql/sqlite/oracle` 可选；`dotnet new install CloudL.Templates` |
 
 ## 架构概览
 
@@ -296,6 +296,9 @@ services.AddCloudLEntityFrameworkCore<AppDbContext>(options =>
   继续承接默认的 `IRepository<,>` / `IUnitOfWork`；后续不同 Context 用
   `IContextRepository<TContext, TEntity, TKey>` / `IContextUnitOfWork<TContext>` 访问，有独立事务边界。
   同一 `TContext` 重复注册仍会抛异常。
+- **EF 注册支持从容器解析配置依赖**：新增重载
+  `AddCloudLEntityFrameworkCore<TContext>(Action<IServiceProvider, DbContextOptionsBuilder>)`，可按作用域读取连接串、
+  租户路由或动态凭据；原 `Action<DbContextOptionsBuilder>` 重载保留。
 
 ## SqlSugar 配置绑定与原生扩展钩子
 
@@ -377,11 +380,16 @@ services.AddCloudLSqlSugar(options =>
 dotnet new install CloudL.Templates
 dotnet new cloudl -n MyCompany.BookStore -o ./BookStore                    # 默认 EF Core
 dotnet new cloudl -n MyCompany.BookStore -o ./BookStore --orm sqlsugar    # SqlSugar（达梦等）
+dotnet new cloudl -n MyCompany.BookStore -o ./BookStore --orm ef --database sqlserver
+dotnet new cloudl -n MyCompany.BookStore -o ./BookStore --orm sqlsugar --database dm
 ```
 
 - 包 ID `CloudL.Templates`，短名 `cloudl`，模板标识 `CloudL.WebApi`；
 - 持久化 ORM 用 `--orm ef`（默认，生成 `*.EntityFrameworkCore`）或 `--orm sqlsugar`（生成 `*.SqlSugar`）二选一；
   SqlSugar 版提供 `AddProjectSqlSugar`、专用仓储、`SqlSugarHealthCheck` 与 SqlSugar 版 `DbMigrator`，不引用 EF Core 项目。
+- 数据库用 `--database postgresql|sqlserver|dm|mysql|sqlite|oracle` 选择（默认 `postgresql`）；EF Core 版当前支持
+  `postgresql|sqlserver|dm`，选择 MySQL/SQLite/Oracle 会提示使用 SqlSugar 版。选择会同步生成提供程序包、EF `UseCloudL*`
+  或 `SqlSugar:DbType` 配置以及开发环境连接串示例。
 - 用 `--frameworkVersion 0.x.*` 可以指定生成的业务项目引用哪个框架版本；
 - 升级模板：先 `dotnet new uninstall CloudL.Templates`，再重新 install；
 - 本仓库开发时不必手动安装：`pwsh ./build/pack.ps1` 打完包会**从包安装**模板；

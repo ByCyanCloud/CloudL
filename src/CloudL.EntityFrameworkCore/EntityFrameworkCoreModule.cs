@@ -41,6 +41,24 @@ public static class EntityFrameworkCoreModule
         Action<DbContextOptionsBuilder> configureDatabase)
         where TContext : FrameworkDbContext
     {
+        ArgumentNullException.ThrowIfNull(configureDatabase);
+        return AddCloudLEntityFrameworkCore<TContext>(
+            services,
+            (_, options) => configureDatabase(options));
+    }
+
+    /// <summary>
+    /// 注册 DbContext、仓储与工作单元，并允许在配置数据库时从容器解析依赖
+    /// （例如按作用域读取连接串、租户路由或动态凭据）。
+    /// </summary>
+    /// <typeparam name="TContext">业务 DbContext 类型。</typeparam>
+    /// <param name="services">服务集合。</param>
+    /// <param name="configureDatabase">从服务容器取依赖并配置数据库的委托。</param>
+    public static IServiceCollection AddCloudLEntityFrameworkCore<TContext>(
+        this IServiceCollection services,
+        Action<IServiceProvider, DbContextOptionsBuilder> configureDatabase)
+        where TContext : FrameworkDbContext
+    {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configureDatabase);
 
@@ -74,7 +92,7 @@ public static class EntityFrameworkCoreModule
 
         services.AddDbContext<TContext>((serviceProvider, options) =>
         {
-            configureDatabase(options);
+            configureDatabase(serviceProvider, options);
             options.UseCloudLClock(serviceProvider.GetRequiredService<ICloudLClock>());
         });
 

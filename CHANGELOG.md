@@ -10,6 +10,11 @@
 - **修复达梦二进制 Guid 与业务 AOP 的组合方式**：启用 SQL 兼容重写时，框架自动先执行 Guid 改写，再调用业务在
   `ConnectionConfig` 钩子中设置的 `AopEvents.OnExecutingChangeSql` 回调，业务无需再手动保存/包装框架回调；
   其它 AOP 字段不受影响。
+- **模板新增 `--database` 选项**：`postgresql`（默认）/ `sqlserver` / `dm` 同时支持 EF Core 与 SqlSugar；
+  `mysql` / `sqlite` / `oracle` 当前仅 SqlSugar 版支持（EF Core 版选择时会给出明确的编译错误）。
+  生成时同步切换 EF 提供程序包与 `UseCloudL*`、SqlSugar `DbType` 以及开发环境连接串示例。
+- **EF Core 注册新增 `Action<IServiceProvider, DbContextOptionsBuilder>` 重载**：可在配置数据库时从容器解析依赖
+  （动态连接串、租户路由、密钥读取等）；原有单参数重载保持不变。
 
 ### 迁移影响
 
@@ -17,6 +22,8 @@
 - 使用新 `ConnectionConfig` 钩子时，不要整体替换 `ConfigureExternalServices` 或 `EntityService`，否则会丢失框架列约定；
   只应修改现有对象/属性或追加 AOP 回调。若此前业务自行组合过 `OnExecutingChangeSql`，请避免再手动包装，改用钩子。
 - 模板中的 SqlSugar 配置继续使用相同的 `SqlSugar:*` 键和 `ConnectionStrings:Default`；无需改配置节结构。
+- `--database` 默认 `postgresql`，不传时生成的既有行为不变；`--orm ef --database mysql|sqlite|oracle` 会编译失败并
+  提示改用 `--orm sqlsugar`。生成后的数据库切换仍可按 README 手动修改（EF 迁移需重新生成）。
 
 ## [0.9.0] - 2026-12-28
 

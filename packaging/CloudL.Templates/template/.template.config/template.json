@@ -4,7 +4,7 @@
   "classifications": [ "Web", "WebAPI", "DDD", "Clean Architecture" ],
   "identity": "CloudL.WebApi",
   "name": "CloudL DDD Web API Framework (.NET 10)",
-    "description": "基于 CloudL 框架（NuGet 包）的 DDD 九层 Web API 业务骨架；通过 --orm ef（默认）或 --orm sqlsugar 选择持久化实现。",
+    "description": "基于 CloudL 框架（NuGet 包）的 DDD 九层 Web API 业务骨架；通过 --orm ef（默认）/sqlsugar 与 --database 选择持久化实现和数据库。",
   "shortName": "cloudl",
   "sourceName": "TemplateProject",
   "preferNameDirectory": true,
@@ -35,6 +35,38 @@
       ],
       "defaultValue": "ef",
       "description": "持久化 ORM：ef 生成 TemplateProject.EntityFrameworkCore 项目；sqlsugar 生成 TemplateProject.SqlSugar 项目。两套实现互斥。"
+    },
+    "database": {
+      "type": "parameter",
+      "datatype": "choice",
+      "choices": [
+        {
+          "choice": "postgresql",
+          "description": "PostgreSQL（默认）"
+        },
+        {
+          "choice": "sqlserver",
+          "description": "SQL Server"
+        },
+        {
+          "choice": "dm",
+          "description": "达梦 DM"
+        },
+        {
+          "choice": "mysql",
+          "description": "MySQL（当前仅 SqlSugar 版支持）"
+        },
+        {
+          "choice": "sqlite",
+          "description": "SQLite（当前仅 SqlSugar 版支持）"
+        },
+        {
+          "choice": "oracle",
+          "description": "Oracle（当前仅 SqlSugar 版支持）"
+        }
+      ],
+      "defaultValue": "postgresql",
+      "description": "数据库提供程序：postgresql（默认）/sqlserver/dm 同时支持 EF Core 与 SqlSugar；mysql/sqlite/oracle 当前仅 SqlSugar 版支持（EF Core 版编译时会给出明确错误）。"
     }
   },
   "sources": [

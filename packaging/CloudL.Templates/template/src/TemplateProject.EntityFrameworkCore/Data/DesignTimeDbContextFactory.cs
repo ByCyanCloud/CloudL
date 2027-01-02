@@ -40,7 +40,15 @@ public class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<AppDbConte
         var connectionString = configuration.GetRequiredConnectionString();
 
         var optionsBuilder = new DbContextOptionsBuilder<AppDbContext>();
+#if (database == "sqlserver")
+        optionsBuilder.UseCloudLSqlServer(connectionString);
+#else
+#if (database == "dm")
+        optionsBuilder.UseCloudLDm(connectionString);
+#else
         optionsBuilder.UseCloudLPostgreSql(connectionString);
+#endif
+#endif
 
         return new AppDbContext(optionsBuilder.Options);
     }

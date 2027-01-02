@@ -7,13 +7,16 @@
   <ItemGroup>
     <PackageReference Include="CloudL.EntityFrameworkCore" />
 
-    <!--
-      数据库提供程序：按项目实际使用的数据库二选一。
-      换 SQL Server 时把下面这个包换成 CloudL.EntityFrameworkCore.SqlServer，
-      并把 ProjectEntityFrameworkCoreModule / DesignTimeDbContextFactory 里的
-      UseCloudLPostgreSql 改成 UseCloudLSqlServer（各一行）。
-    -->
+    <!-- 数据库提供程序由生成时选择的 database 参数决定（默认 PostgreSQL）。 -->
+    <!--#if (database == "sqlserver")-->
+    <PackageReference Include="CloudL.EntityFrameworkCore.SqlServer" />
+    <!--#else-->
+    <!--#if (database == "dm")-->
+    <PackageReference Include="CloudL.EntityFrameworkCore.Dm" />
+    <!--#else-->
     <PackageReference Include="CloudL.EntityFrameworkCore.PostgreSql" />
+    <!--#endif-->
+    <!--#endif-->
 
     <PackageReference Include="Microsoft.Extensions.Configuration.Json" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">

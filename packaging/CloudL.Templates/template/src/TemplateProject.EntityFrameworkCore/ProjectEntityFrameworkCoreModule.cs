@@ -47,7 +47,15 @@ public static class ProjectEntityFrameworkCoreModule
 
         // 框架：DbContext（审计/乐观锁/领域事件）+ 通用仓储 IRepository<,> + 工作单元
         services.AddCloudLEntityFrameworkCore<TContext>(options =>
+#if (database == "sqlserver")
+            options.UseCloudLSqlServer(connectionString));
+#else
+#if (database == "dm")
+            options.UseCloudLDm(connectionString));
+#else
             options.UseCloudLPostgreSql(connectionString));
+#endif
+#endif
 
         // 业务：专用仓储
         services.AddScoped<IUserRepository, UserRepository>();
