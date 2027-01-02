@@ -65,7 +65,7 @@
 | `IContextRepository<TContext,TEntity,TKey>` | `EfCoreContextRepository<,,>` | 由 `AddCloudLEntityFrameworkCore<TContext>` 自动注册开放泛型；需要替换时按 Context 注册 | 只作用于指定 DbContext；多 Context 时默认 `IRepository<,>` 只绑定首个（主）Context，不指向后续 Context |
 | `IContextUnitOfWork<TContext>` | `EfCoreContextUnitOfWork<>` | 同上 | 每个 Context 有独立事务边界；语义同 `IUnitOfWork`（提交后分发事件） |
 | `IPasswordHasher` | `Pbkdf2PasswordHasher` | 注册自定义实现 | **换算法必须有迁移路径**：旧哈希要能验证（参考 `NeedsRehash` 的透明升级机制），否则老用户无法登录 |
-| `IRefreshTokenStore` | `InMemoryRefreshTokenStore` | 注册分布式实现（如 Redis） | ⚠️ 默认实现是**单进程**的：多实例部署会让刷新令牌校验随机失败 |
+| `IRefreshTokenStore` | `InMemoryRefreshTokenStore` | 注册分布式实现（如 Redis） | ⚠️ 默认实现是**单进程**的：多实例部署会让刷新令牌校验随机失败；写入时最多每 30 秒节流清理过期项，并按用户索引撤销 |
 | `ILoginAttemptGuard` | `InMemoryLoginAttemptGuard` | 注册分布式实现 | ⚠️ 同上：多实例会成倍放大允许的失败次数 |
 | `ICurrentUser` | `CurrentUser`（读 JWT Claims） | 一般不需要替换 | 字段名（`UserId`/`UserCode`/`OrganizationCode`）由 JWT 声明约定决定 |
 | `IJwtTokenService` | `JwtTokenService` | 一般不需要替换 | 目前只支持**对称密钥**（HS256），无 `kid`/轮换 |
@@ -158,7 +158,7 @@
 
 - 🔒 数据库约定与配置键 → 只在 major 动，且必须写迁移说明；
 - ⛔ 公开类型/成员/接口 → 由 ApiCompat 拦，破了就要在抑制文件里登记**理由**；
-- 行为契约 → 先改框架测试（312 个用例：303 个离线通过 + 9 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
+- 行为契约 → 先改框架测试（317 个用例：308 个离线通过 + 9 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
 - 模板生成的文件 → 改动要能被第 4 步的比对脚本发现（保持文件路径稳定，别随意重命名）；
 - 框架与模板**共同引用**的第三方包（如 `Serilog.AspNetCore`）→ 两边必须同步升级。
 

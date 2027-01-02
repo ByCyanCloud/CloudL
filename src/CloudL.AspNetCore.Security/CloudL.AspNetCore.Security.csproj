@@ -26,4 +26,8 @@
     <ProjectReference Include="..\CloudL.AspNetCore.Web\CloudL.AspNetCore.Web.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="CloudL.UnitTests" />
+  </ItemGroup>
+
 </Project>
