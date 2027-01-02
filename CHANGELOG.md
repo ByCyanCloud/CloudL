@@ -5,11 +5,17 @@
 - **优化默认 `InMemoryRefreshTokenStore` 的清理与撤销成本**：过期清理从“每次 `StoreAsync` 全量扫描”改为至多每 30 秒一次且并发时只允许一个线程扫描；
   `RevokeAllForUserAsync` 改为通过按用户维护的 Token 索引删除，不再遍历全部 Token。一次性消费、过期校验和撤销语义不变，
   并在消费、撤销和过期清理时同步维护用户索引。
+- **优化 EF Core `SaveChanges` 的 ChangeTracker 扫描**：原来事件收集、审计字段填充、墙上钟换算各遍历一次 ChangeTracker，
+  现在只取一次跟踪快照，在一次遍历中完成三件事，减少重复的 `Entries()` 扫描与 LINQ 分配。
+- **优化领域事件分发器的反射开销**：按事件类型缓存编译后的调用委托和处理器类型，不再每个事件/处理器执行
+  `MakeGenericType`、`GetMethod`、`MethodInfo.Invoke` 及 `object[]` 分配。
 
 ### 迁移影响
 
 - 无 API 变更，无需迁移。过期 Token 仍不会通过 `ConsumeAsync` 返回，并会在后续写入触发的节流清理中被释放；
   清理最多延后一个节流间隔（30 秒），不影响行为正确性。
+- `SaveChanges` 优化不改变审计字段、并发令牌和领域事件的可见语义。领域事件处理器若**同步**抛异常，不再被反射
+  额外包一层 `TargetInvocationException`，而是直接向上传播原本异常（异步返回的 `Task` 异常行为不变）。
 
 ## [0.9.1] - 2027-01-02
 

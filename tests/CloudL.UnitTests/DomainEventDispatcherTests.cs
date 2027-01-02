@@ -100,6 +100,19 @@ public class DomainEventDispatcherTests
         Assert.Equal(0, followingHandler.CallCount);
     }
 
+    [Fact]
+    public async Task DispatchAsync_SyncThrowingHandler_ShouldPropagateOriginalException()
+    {
+        await using var provider = BuildProvider(services =>
+            services.AddSingleton<IDomainEventHandler<TestEvent>>(new SyncThrowingTestEventHandler()));
+        var dispatcher = CreateDispatcher(provider);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => dispatcher.DispatchAsync([new TestEvent(DateTimeOffset.UtcNow)]));
+
+        Assert.Equal("sync handler boom", exception.Message);
+    }
+
     private static ServiceProvider BuildProvider(Action<IServiceCollection>? configure = null)
     {
         var services = new ServiceCollection();
@@ -149,5 +162,11 @@ public class DomainEventDispatcherTests
             CallCount++;
             return Task.FromException(new InvalidOperationException("handler boom"));
         }
+    }
+
+    private sealed class SyncThrowingTestEventHandler : IDomainEventHandler<TestEvent>
+    {
+        public Task HandleAsync(TestEvent domainEvent, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("sync handler boom");
     }
 }

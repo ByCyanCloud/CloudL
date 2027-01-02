@@ -126,22 +126,45 @@ public abstract class FrameworkDbContext : DbContext
         bool acceptAllChangesOnSuccess,
         CancellationToken cancellationToken)
     {
-        // 1. 收集领域事件：此时实体仍处于 Added/Modified 状态，事件最完整。
-        // 同时记住这批条目，保存后清空事件时复用 —— 不必再遍历一次 ChangeTracker
-        // （顺带修掉一个小问题：被删除的实体在保存后已 Detached，重新查询会漏掉它的事件）。
-        var eventfulEntries = ChangeTracker.Entries<BaseEntity>().ToArray();
-        var domainEvents = eventfulEntries
-            .SelectMany(entry => entry.Entity.DomainEvents)
-            .ToArray();
+        // 对 ChangeTracker 只取一次快照，在同一次遍历里完成事件收集、审计字段填充和墙上钟换算。
+        // 旧实现分别调用 Entries<BaseEntity>()、Entries<Entity>()、Entries()，跟踪实体多时会重复扫描整个跟踪图。
+        var trackedEntries = ChangeTracker.Entries().ToArray();
+        List<BaseEntity>? eventfulEntities = null;
+        List<IDomainEvent>? domainEvents = null;
+        var userId = _currentUser?.UserId;
+        var now = _clock.Now();
 
-        // 2. 填充审计字段与并发令牌
-        ApplyAuditFields();
-
-        // 2.5 墙上钟守卫：库里不存时区，Kind != Unspecified 的 DateTime 先换算成墙上钟。
-        //     PostgreSQL 写 Kind=Utc 会直接抛异常（表现为 500），SqlServer/SQLite 则会静默存进去 ——
-        //     在这里统一换算，把三种库的行为拉齐。Unspecified 原样保留（它本身已是墙上钟）。
-        foreach (var entry in ChangeTracker.Entries())
+        foreach (var entry in trackedEntries)
         {
+            // 1. 收集领域事件：此时实体仍处于 Added/Modified 状态，事件最完整。
+            // 记住实体引用，保存后清空事件时复用，不再重新查询 ChangeTracker
+            // （被删除的实体在保存后已 Detached，重新查询会漏掉它的事件）。
+            if (entry.Entity is BaseEntity baseEntity)
+            {
+                (eventfulEntities ??= []).Add(baseEntity);
+                var events = baseEntity.DomainEvents;
+                if (events.Count > 0)
+                    (domainEvents ??= []).AddRange(events);
+            }
+
+            // 2. 填充审计字段与并发令牌（Entity 基类包含普通实体与可审计实体）。
+            if (entry.Entity is Entity entity)
+            {
+                switch (entry.State)
+                {
+                    case EntityState.Added:
+                        EntityLifecycle.MarkCreated(entity, userId, now);
+                        break;
+
+                    case EntityState.Modified:
+                        EntityLifecycle.MarkModified(entity, userId, now);
+                        break;
+                }
+            }
+
+            // 3. 墙上钟守卫：库里不存时区，Kind != Unspecified 的 DateTime 先换算成墙上钟。
+            //    PostgreSQL 写 Kind=Utc 会直接抛异常（表现为 500），SqlServer/SQLite 则会静默存进去 ——
+            //    在这里统一换算，把三种库的行为拉齐。Unspecified 原样保留（它本身已是墙上钟）。
             if (entry.State is not (EntityState.Added or EntityState.Modified))
                 continue;
 
@@ -171,46 +194,29 @@ public abstract class FrameworkDbContext : DbContext
 
         // 只有本次写入成功才清空事件：保存失败（包括可重试的瞬时故障）时事务会回滚，
         // 实体上保留的事件必须在执行策略重放委托时仍能被收集；成功后再清空，避免重复分发。
-        foreach (var entry in eventfulEntries)
+        if (eventfulEntities is not null)
         {
-            entry.Entity.ClearDomainEvents();
+            foreach (var entity in eventfulEntities)
+            {
+                entity.ClearDomainEvents();
+            }
         }
 
         // 4. 提交成功后再分发；若处在事务延迟范围内，则先攒起来等事务提交
-        if (_domainEventDeferralDepth > 0)
+        if (domainEvents is { Count: > 0 })
         {
-            _deferredDomainEvents.AddRange(domainEvents);
-        }
-        else
-        {
-            await DispatchDomainEventsAsync(domainEvents, cancellationToken).ConfigureAwait(false);
+            if (_domainEventDeferralDepth > 0)
+            {
+                _deferredDomainEvents.AddRange(domainEvents);
+            }
+            else
+            {
+                await DispatchDomainEventsAsync(domainEvents, cancellationToken).ConfigureAwait(false);
+            }
         }
 
         return affectedRows;
     }
-
-        private void ApplyAuditFields()
-        {
-            var userId = _currentUser?.UserId;
-            var now = _clock.Now();
-
-            // 遍历所有 Entity（而不是只遍历 IAuditable）：RowVersion 定义在 Entity 上、
-            // 且被配置为并发令牌，若只对 IAuditable 推进，普通实体的令牌永不前进、
-            // IsConcurrencyToken 形同虚设（2026-09-30 修正）。
-            foreach (var entry in ChangeTracker.Entries<Entity>())
-            {
-                switch (entry.State)
-                {
-                    case EntityState.Added:
-                        EntityLifecycle.MarkCreated(entry.Entity, userId, now);
-                        break;
-
-                    case EntityState.Modified:
-                        EntityLifecycle.MarkModified(entry.Entity, userId, now);
-                        break;
-                }
-            }
-        }
 
 
     /// <summary>
