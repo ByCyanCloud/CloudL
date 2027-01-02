@@ -16,6 +16,9 @@ public abstract class BaseEntity
     [NotPersisted]
     public IReadOnlyCollection<IDomainEvent> DomainEvents => _domainEvents.AsReadOnly();
 
+    // 持久化层扫描跟踪图时，空事件集合不必创建只读包装对象。
+    internal bool HasDomainEvents() => _domainEvents.Count != 0;
+
     /// <summary>登记一个领域事件，将在 SaveChanges 成功后分发。</summary>
     protected void AddDomainEvent(IDomainEvent domainEvent)
     {

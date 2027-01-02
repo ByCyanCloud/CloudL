@@ -98,6 +98,43 @@ public class InMemoryRefreshTokenStoreTests
         Assert.Equal(0, store.TrackedUserCount);
     }
 
+    [Fact]
+    public async Task RevokeAll_AfterConcurrentLastRemovalAndWrite_ShouldFindNewToken()
+    {
+        var clock = new MutableTimeProvider();
+        var store = CreateStore(clock);
+        var expiry = clock.GetUtcNow().AddHours(1);
+        for (var i = 0; i < 1000; i++)
+        {
+            await store.StoreAsync("old", UserA, expiry);
+            await Task.WhenAll(
+                Task.Run(() => store.RevokeAsync("old")),
+                Task.Run(() => store.StoreAsync("new", UserA, expiry)));
+
+            await store.RevokeAllForUserAsync(UserA);
+            Assert.Null(await store.ConsumeAsync("new"));
+            Assert.Equal(0, store.TrackedUserCount);
+        }
+    }
+
+    [Fact]
+    public async Task ReassignToken_ConcurrentWithOldOwnerRevocation_ShouldKeepNewOwner()
+    {
+        var clock = new MutableTimeProvider();
+        var store = CreateStore(clock);
+        var expiry = clock.GetUtcNow().AddHours(1);
+        for (var i = 0; i < 500; i++)
+        {
+            await store.StoreAsync("shared", UserA, expiry);
+            await Task.WhenAll(
+                Task.Run(() => store.RevokeAllForUserAsync(UserA)),
+                Task.Run(() => store.StoreAsync("shared", UserB, expiry)));
+
+            Assert.Equal(UserB, await store.ConsumeAsync("shared"));
+            Assert.Equal(0, store.TrackedUserCount);
+        }
+    }
+
     private static InMemoryRefreshTokenStore CreateStore(TimeProvider timeProvider) =>
         new(timeProvider, NullLogger<InMemoryRefreshTokenStore>.Instance);
 }

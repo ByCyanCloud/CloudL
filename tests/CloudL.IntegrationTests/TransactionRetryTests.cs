@@ -18,6 +18,29 @@ namespace CloudL.IntegrationTests;
 public class TransactionRetryTests
 {
     [Fact]
+    public async Task SaveWithoutEvents_ShouldStillInvokeDispatchOverride()
+    {
+        var options = new DbContextOptionsBuilder<DispatchProbeContext>()
+            .UseSqlite("DataSource=:memory:").Options;
+        await using var context = new DispatchProbeContext(options);
+        await context.SaveChangesAsync();
+        Assert.Equal(0, context.DispatchedCount);
+    }
+
+    private sealed class DispatchProbeContext(DbContextOptions<DispatchProbeContext> options)
+        : FrameworkDbContext(options)
+    {
+        public int? DispatchedCount { get; private set; }
+
+        protected override Task DispatchDomainEventsAsync(
+            IReadOnlyCollection<IDomainEvent> domainEvents, CancellationToken cancellationToken)
+        {
+            DispatchedCount = domainEvents.Count;
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
     public async Task EventHandlerTransientFailure_ShouldNotReplayCommittedTransaction()
     {
         await using var connection = new SqliteConnection("DataSource=:memory:");

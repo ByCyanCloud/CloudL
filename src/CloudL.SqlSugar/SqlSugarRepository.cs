@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Collections.Concurrent;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -351,9 +350,7 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
     /// </summary>
     private void NormalizeWallClock(TEntity entity)
     {
-        var accessors = WallClockAccessors.GetOrAdd(typeof(TEntity), static type => CreateWallClockAccessors(type));
-
-        foreach (var accessor in accessors)
+        foreach (var accessor in WallClockAccessors.Value)
         {
             if (accessor.GetValue(entity) is { } value && value.Kind != DateTimeKind.Unspecified)
             {
@@ -392,7 +389,9 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
         return new WallClockAccessor(getter, setter);
     }
 
-    private static readonly ConcurrentDictionary<Type, WallClockAccessor[]> WallClockAccessors = new();
+    // 封闭泛型已按实体和主键类型隔离；并发首次写入只编译一次。
+    private static readonly Lazy<WallClockAccessor[]> WallClockAccessors =
+        new(static () => CreateWallClockAccessors(typeof(TEntity)));
 
     private sealed class WallClockAccessor(
         Func<TEntity, DateTime?> getValue,

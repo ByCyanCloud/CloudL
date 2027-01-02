@@ -48,7 +48,7 @@ public class DomainEventDispatcher : IDomainEventDispatcher
     {
         ArgumentNullException.ThrowIfNull(domainEvents);
 
-        List<Exception>? failures = _options.ContinueOnHandlerException ? [] : null;
+        List<Exception>? failures = null;
 
         foreach (var domainEvent in domainEvents)
         {
@@ -77,19 +77,19 @@ public class DomainEventDispatcher : IDomainEventDispatcher
                         "领域事件处理器执行失败（继续处理其余处理器）: {EventType} → {HandlerType}",
                         eventType.Name,
                         handler.GetType().Name);
-                    failures!.Add(exception);
+                    (failures ??= []).Add(exception);
                 }
 
                 handledCount++;
             }
 
-            if (handledCount == 0)
+            if (handledCount == 0 && _logger.IsEnabled(LogLevel.Debug))
             {
                 _logger.LogDebug(
                     "领域事件无处理器: {EventType} @ {OccurredAt}",
                     eventType.Name, domainEvent.OccurredAt);
             }
-            else
+            else if (handledCount > 0 && _logger.IsEnabled(LogLevel.Information))
             {
                 _logger.LogInformation(
                     "领域事件已分发: {EventType} → {HandlerCount} 个处理器",

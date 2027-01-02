@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using CloudL.Application.Contracts.IServices;
 using Microsoft.Extensions.Logging;
 
@@ -14,16 +13,15 @@ public sealed class InMemoryRefreshTokenStore : IRefreshTokenStore
 {
     private static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(30);
 
-    private readonly ConcurrentDictionary<string, TokenEntry> _tokens = new(StringComparer.Ordinal);
-
-    // 按用户归组，避免 RevokeAllForUserAsync 每次扫描全部 Token。
-    private readonly ConcurrentDictionary<Guid, ConcurrentDictionary<string, byte>> _tokensByUser = new();
+    // 主表与用户索引作为一个整体更新，包括跨用户覆盖和最后一个 Token 的移除。
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, TokenEntry> _tokens = new(StringComparer.Ordinal);
+    private readonly Dictionary<Guid, HashSet<string>> _tokensByUser = new();
 
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<InMemoryRefreshTokenStore> _logger;
 
-    /// <summary>上次全量过期清理的预约时间（UTC ticks）；用于把清理从每次写入降为至多每 30 秒一次。</summary>
-    private long _nextSweepUtcTicks;
+    private DateTimeOffset _nextSweep;
 
     public InMemoryRefreshTokenStore(
         TimeProvider timeProvider,
@@ -37,10 +35,10 @@ public sealed class InMemoryRefreshTokenStore : IRefreshTokenStore
     }
 
     /// <summary>诊断用：当前跟踪的 Token 数。</summary>
-    internal int TrackedTokenCount => _tokens.Count;
+    internal int TrackedTokenCount { get { lock (_gate) return _tokens.Count; } }
 
     /// <summary>诊断用：当前按用户索引中的用户数。</summary>
-    internal int TrackedUserCount => _tokensByUser.Count;
+    internal int TrackedUserCount { get { lock (_gate) return _tokensByUser.Count; } }
 
     /// <inheritdoc />
     public Task StoreAsync(
@@ -51,16 +49,18 @@ public sealed class InMemoryRefreshTokenStore : IRefreshTokenStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(refreshToken);
 
-        // 同一个随机 Token 理论上不会重用；若调用方主动覆盖成不同用户，先移除旧用户索引。
-        if (_tokens.TryGetValue(refreshToken, out var previous) && previous.UserId != userId)
-            RemoveFromUserIndex(previous.UserId, refreshToken);
+        var now = _timeProvider.GetUtcNow();
+        lock (_gate)
+        {
+            if (_tokens.TryGetValue(refreshToken, out var previous) && previous.UserId != userId)
+                RemoveFromUserIndex(previous.UserId, refreshToken);
 
-        _tokens[refreshToken] = new TokenEntry(userId, expiresAt);
-        _tokensByUser
-            .GetOrAdd(userId, static _ => new ConcurrentDictionary<string, byte>(StringComparer.Ordinal))
-            [refreshToken] = 0;
-
-        SweepExpiredIfDue();
+            _tokens[refreshToken] = new TokenEntry(userId, expiresAt);
+            if (!_tokensByUser.TryGetValue(userId, out var tokens))
+                _tokensByUser[userId] = tokens = new HashSet<string>(StringComparer.Ordinal);
+            tokens.Add(refreshToken);
+            SweepExpiredIfDue(now);
+        }
 
         return Task.CompletedTask;
     }
@@ -71,10 +71,12 @@ public sealed class InMemoryRefreshTokenStore : IRefreshTokenStore
         if (string.IsNullOrWhiteSpace(refreshToken))
             return Task.FromResult<Guid?>(null);
 
-        if (!_tokens.TryRemove(refreshToken, out var entry))
-            return Task.FromResult<Guid?>(null);
-
-        RemoveFromUserIndex(entry.UserId, refreshToken);
+        TokenEntry entry;
+        lock (_gate)
+        {
+            if (!RemoveToken(refreshToken, out entry))
+                return Task.FromResult<Guid?>(null);
+        }
 
         return Task.FromResult(entry.ExpiresAt > _timeProvider.GetUtcNow()
             ? entry.UserId
@@ -86,8 +88,8 @@ public sealed class InMemoryRefreshTokenStore : IRefreshTokenStore
     {
         if (!string.IsNullOrWhiteSpace(refreshToken))
         {
-            if (_tokens.TryRemove(refreshToken, out var entry))
-                RemoveFromUserIndex(entry.UserId, refreshToken);
+            lock (_gate)
+                RemoveToken(refreshToken, out _);
         }
 
         return Task.CompletedTask;
@@ -96,14 +98,20 @@ public sealed class InMemoryRefreshTokenStore : IRefreshTokenStore
     /// <inheritdoc />
     public Task RevokeAllForUserAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        if (!_tokensByUser.TryRemove(userId, out var userTokens))
-            return Task.CompletedTask;
-
         var revoked = 0;
-        foreach (var token in userTokens.Keys)
+        lock (_gate)
         {
-            if (_tokens.TryRemove(token, out var entry) && entry.UserId == userId)
-                revoked++;
+            if (!_tokensByUser.Remove(userId, out var userTokens))
+                return Task.CompletedTask;
+
+            foreach (var token in userTokens)
+            {
+                if (_tokens.TryGetValue(token, out var entry) && entry.UserId == userId)
+                {
+                    _tokens.Remove(token);
+                    revoked++;
+                }
+            }
         }
 
         if (revoked > 0)
@@ -114,46 +122,35 @@ public sealed class InMemoryRefreshTokenStore : IRefreshTokenStore
         return Task.CompletedTask;
     }
 
-    /// <summary>
-    /// 至多每 <see cref="SweepInterval"/> 清理一次过期 Token；多个并发写入只允许一个线程执行本轮扫描。
-    /// </summary>
-    private void SweepExpiredIfDue()
+    // 以下方法均由持有 _gate 的调用方执行。
+    private void SweepExpiredIfDue(DateTimeOffset now)
     {
-        var now = _timeProvider.GetUtcNow();
-        var nextSweepUtcTicks = Interlocked.Read(ref _nextSweepUtcTicks);
-
-        if (now.UtcDateTime.Ticks < nextSweepUtcTicks)
+        if (now < _nextSweep)
             return;
 
-        var newNextSweepUtcTicks = now.Add(SweepInterval).UtcDateTime.Ticks;
-        if (Interlocked.CompareExchange(ref _nextSweepUtcTicks, newNextSweepUtcTicks, nextSweepUtcTicks)
-            != nextSweepUtcTicks)
-        {
-            return;
-        }
-
+        _nextSweep = now.Add(SweepInterval);
+        // .NET Core 3.0 起 Dictionary.Remove 不会使枚举器失效。
         foreach (var pair in _tokens)
         {
-            if (pair.Value.ExpiresAt > now)
-                continue;
-
-            if (((ICollection<KeyValuePair<string, TokenEntry>>)_tokens).Remove(pair))
-                RemoveFromUserIndex(pair.Value.UserId, pair.Key);
+            if (pair.Value.ExpiresAt <= now)
+                RemoveToken(pair.Key, out _);
         }
+    }
+
+    private bool RemoveToken(string refreshToken, out TokenEntry entry)
+    {
+        if (!_tokens.Remove(refreshToken, out entry))
+            return false;
+        RemoveFromUserIndex(entry.UserId, refreshToken);
+        return true;
     }
 
     private void RemoveFromUserIndex(Guid userId, string refreshToken)
     {
-        if (!_tokensByUser.TryGetValue(userId, out var tokens))
-            return;
-
-        tokens.TryRemove(refreshToken, out _);
-
-        if (tokens.IsEmpty)
-        {
-            ((ICollection<KeyValuePair<Guid, ConcurrentDictionary<string, byte>>>)_tokensByUser)
-                .Remove(new KeyValuePair<Guid, ConcurrentDictionary<string, byte>>(userId, tokens));
-        }
+        var tokens = _tokensByUser[userId];
+        tokens.Remove(refreshToken);
+        if (tokens.Count == 0)
+            _tokensByUser.Remove(userId);
     }
 
     private readonly record struct TokenEntry(Guid UserId, DateTimeOffset ExpiresAt);

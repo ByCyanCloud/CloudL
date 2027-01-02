@@ -129,7 +129,6 @@ public abstract class FrameworkDbContext : DbContext
         // 对 ChangeTracker 只取一次快照，在同一次遍历里完成事件收集、审计字段填充和墙上钟换算。
         // 旧实现分别调用 Entries<BaseEntity>()、Entries<Entity>()、Entries()，跟踪实体多时会重复扫描整个跟踪图。
         var trackedEntries = ChangeTracker.Entries().ToArray();
-        List<BaseEntity>? eventfulEntities = null;
         List<IDomainEvent>? domainEvents = null;
         var userId = _currentUser?.UserId;
         var now = _clock.Now();
@@ -137,15 +136,8 @@ public abstract class FrameworkDbContext : DbContext
         foreach (var entry in trackedEntries)
         {
             // 1. 收集领域事件：此时实体仍处于 Added/Modified 状态，事件最完整。
-            // 记住实体引用，保存后清空事件时复用，不再重新查询 ChangeTracker
-            // （被删除的实体在保存后已 Detached，重新查询会漏掉它的事件）。
-            if (entry.Entity is BaseEntity baseEntity)
-            {
-                (eventfulEntities ??= []).Add(baseEntity);
-                var events = baseEntity.DomainEvents;
-                if (events.Count > 0)
-                    (domainEvents ??= []).AddRange(events);
-            }
+            if (entry.Entity is BaseEntity baseEntity && baseEntity.HasDomainEvents())
+                (domainEvents ??= []).AddRange(baseEntity.DomainEvents);
 
             // 2. 填充审计字段与并发令牌（Entity 基类包含普通实体与可审计实体）。
             if (entry.Entity is Entity entity)
@@ -194,25 +186,24 @@ public abstract class FrameworkDbContext : DbContext
 
         // 只有本次写入成功才清空事件：保存失败（包括可重试的瞬时故障）时事务会回滚，
         // 实体上保留的事件必须在执行策略重放委托时仍能被收集；成功后再清空，避免重复分发。
-        if (eventfulEntities is not null)
+        // 复用保存前的快照，包含保存后已 Detached 的实体，不再另建实体列表。
+        foreach (var entry in trackedEntries)
         {
-            foreach (var entity in eventfulEntities)
-            {
+            if (entry.Entity is BaseEntity entity && entity.HasDomainEvents())
                 entity.ClearDomainEvents();
-            }
         }
 
         // 4. 提交成功后再分发；若处在事务延迟范围内，则先攒起来等事务提交
-        if (domainEvents is { Count: > 0 })
+        if (_domainEventDeferralDepth > 0)
         {
-            if (_domainEventDeferralDepth > 0)
-            {
+            if (domainEvents is not null)
                 _deferredDomainEvents.AddRange(domainEvents);
-            }
-            else
-            {
-                await DispatchDomainEventsAsync(domainEvents, cancellationToken).ConfigureAwait(false);
-            }
+        }
+        else
+        {
+            // 与 0.9.1 一致：即使无事件也调用派生类的保存后钩子。
+            await DispatchDomainEventsAsync(domainEvents is null ? Array.Empty<IDomainEvent>() : domainEvents,
+                cancellationToken).ConfigureAwait(false);
         }
 
         return affectedRows;

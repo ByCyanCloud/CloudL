@@ -4,11 +4,11 @@
 
 - **优化默认 `InMemoryRefreshTokenStore` 的清理与撤销成本**：过期清理从“每次 `StoreAsync` 全量扫描”改为至多每 30 秒一次且并发时只允许一个线程扫描；
   `RevokeAllForUserAsync` 改为通过按用户维护的 Token 索引删除，不再遍历全部 Token。一次性消费、过期校验和撤销语义不变，
-  并在消费、撤销和过期清理时同步维护用户索引。
+  主表和按用户分组的 `HashSet` 在同一把锁内更新，避免并发写入与撤销导致漏撤销或误删。全量清理期间其他操作需等待。
 - **优化 EF Core `SaveChanges` 的 ChangeTracker 扫描**：原来事件收集、审计字段填充、墙上钟换算各遍历一次 ChangeTracker，
-  现在只取一次跟踪快照，在一次遍历中完成三件事，减少重复的 `Entries()` 扫描与 LINQ 分配。
+  现在只取一次跟踪快照，在一次遍历中完成三件事，保存成功后复用快照清空事件。无事件实体不再创建只读包装对象。
 - **优化领域事件分发器的反射开销**：按事件类型缓存编译后的调用委托和处理器类型，不再每个事件/处理器执行
-  `MakeGenericType`、`GetMethod`、`MethodInfo.Invoke` 及 `object[]` 分配。
+  `MakeGenericType`、`GetMethod`、`MethodInfo.Invoke` 及 `object[]` 分配。跳过未启用的调试和信息日志参数构造，异常列表按需分配。
 - **优化 SqlSugar 写路径的 DateTime 反射与主键表达式构建**：墙上钟字段访问器按实体类型编译缓存，
   不再每次新增/更新用 `PropertyInfo.GetValue/SetValue` 反射；`GetByIdAsync` / `DeleteByIdAsync` 的主键表达式
   复用参数与属性表达式节点，减少每次调用的小对象分配。
@@ -16,7 +16,7 @@
 ### 迁移影响
 
 - 无 API 变更，无需迁移。过期 Token 仍不会通过 `ConsumeAsync` 返回，并会在后续写入触发的节流清理中被释放；
-  清理最多延后一个节流间隔（30 秒），不影响行为正确性。
+  清理由写入触发，间隔至少 30 秒。没有后续写入时不主动扫描，消费时仍会校验过期时间。
 - `SaveChanges` 优化不改变审计字段、并发令牌和领域事件的可见语义。领域事件处理器若**同步**抛异常，不再被反射
   额外包一层 `TargetInvocationException`，而是直接向上传播原本异常（异步返回的 `Task` 异常行为不变）。
 
