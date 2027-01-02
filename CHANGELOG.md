@@ -1,4 +1,4 @@
-## [Unreleased]
+## [0.9.2] - 2027-01-02
 
 ### 变更
 
@@ -12,6 +12,8 @@
 - **优化 SqlSugar 写路径的 DateTime 反射与主键表达式构建**：墙上钟字段访问器按实体类型编译缓存，
   不再每次新增/更新用 `PropertyInfo.GetValue/SetValue` 反射；`GetByIdAsync` / `DeleteByIdAsync` 的主键表达式
   复用参数与属性表达式节点，减少每次调用的小对象分配。
+- **新增性能基准工程**：引入 `benchmarks/CloudL.Benchmarks`（BenchmarkDotNet，覆盖领域事件、EF 保存、
+  Refresh Token 与 SqlSugar 四类场景，不参与 NuGet 打包）及一键运行脚本 `build/benchmark.ps1`。
 
 ### 迁移影响
 
@@ -19,6 +21,8 @@
   清理由写入触发，间隔至少 30 秒。没有后续写入时不主动扫描，消费时仍会校验过期时间。
 - `SaveChanges` 优化不改变审计字段、并发令牌和领域事件的可见语义。领域事件处理器若**同步**抛异常，不再被反射
   额外包一层 `TargetInvocationException`，而是直接向上传播原本异常（异步返回的 `Task` 异常行为不变）。
+- 基准工程仅用于开发和性能对比，不随框架包发布，也不要求业务项目引用。Refresh Token 存储仍为单进程默认实现，
+  多实例部署继续需要替换为共享存储。
 
 ## [0.9.1] - 2027-01-02
 
