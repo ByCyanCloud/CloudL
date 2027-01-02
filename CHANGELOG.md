@@ -9,6 +9,9 @@
   现在只取一次跟踪快照，在一次遍历中完成三件事，减少重复的 `Entries()` 扫描与 LINQ 分配。
 - **优化领域事件分发器的反射开销**：按事件类型缓存编译后的调用委托和处理器类型，不再每个事件/处理器执行
   `MakeGenericType`、`GetMethod`、`MethodInfo.Invoke` 及 `object[]` 分配。
+- **优化 SqlSugar 写路径的 DateTime 反射与主键表达式构建**：墙上钟字段访问器按实体类型编译缓存，
+  不再每次新增/更新用 `PropertyInfo.GetValue/SetValue` 反射；`GetByIdAsync` / `DeleteByIdAsync` 的主键表达式
+  复用参数与属性表达式节点，减少每次调用的小对象分配。
 
 ### 迁移影响
 

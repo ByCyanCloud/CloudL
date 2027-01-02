@@ -346,29 +346,71 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
     /// <summary>
     /// 墙上钟守卫：库里不存时区，<c>Kind != Unspecified</c> 的 <c>DateTime</c> 先换算成墙上钟。
     /// 与 EF 侧 <c>FrameworkDbContext</c> 的守卫同一意图 —— 否则写 PostgreSQL 会直接抛异常（表现为 500），
-    /// 写 SqlServer/Sqlite 则会静默存入口径错误的时间。属性清单按类型缓存，避免每次写入都反射扫描。
+    /// 写 SqlServer/Sqlite 则会静默存入口径错误的时间。属性访问器按类型编译缓存，
+    /// 避免每次写入都通过 <c>PropertyInfo.GetValue</c> / <c>PropertyInfo.SetValue</c> 反射。
     /// </summary>
     private void NormalizeWallClock(TEntity entity)
     {
-        var properties = WallClockProperties.GetOrAdd(typeof(TEntity), static type =>
-            type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                .Where(property => (property.PropertyType == typeof(DateTime) || property.PropertyType == typeof(DateTime?))
-                                   && property is { CanRead: true, CanWrite: true })
-                .ToArray());
+        var accessors = WallClockAccessors.GetOrAdd(typeof(TEntity), static type => CreateWallClockAccessors(type));
 
-        foreach (var property in properties)
+        foreach (var accessor in accessors)
         {
-            if (property.GetValue(entity) is DateTime value && value.Kind != DateTimeKind.Unspecified)
+            if (accessor.GetValue(entity) is { } value && value.Kind != DateTimeKind.Unspecified)
             {
-                property.SetValue(entity, Clock.ToWallClock(value));
+                accessor.SetValue(entity, Clock.ToWallClock(value));
             }
         }
     }
 
-    private static readonly ConcurrentDictionary<Type, PropertyInfo[]> WallClockProperties = new();
+    private static WallClockAccessor[] CreateWallClockAccessors(Type entityType)
+    {
+        return entityType
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(property => (property.PropertyType == typeof(DateTime) || property.PropertyType == typeof(DateTime?))
+                               && property is { CanRead: true, CanWrite: true })
+            .Select(CreateWallClockAccessor)
+            .ToArray();
+    }
+
+    private static WallClockAccessor CreateWallClockAccessor(PropertyInfo property)
+    {
+        var getterEntity = Expression.Parameter(typeof(TEntity), "entity");
+        var getter = Expression.Lambda<Func<TEntity, DateTime?>>(
+            Expression.Convert(Expression.Property(getterEntity, property), typeof(DateTime?)),
+            getterEntity).Compile();
+
+        var setterEntity = Expression.Parameter(typeof(TEntity), "entity");
+        var setterValue = Expression.Parameter(typeof(DateTime?), "value");
+        var valueToAssign = property.PropertyType == typeof(DateTime?)
+            ? (Expression)setterValue
+            : Expression.Convert(setterValue, typeof(DateTime));
+        var setter = Expression.Lambda<Action<TEntity, DateTime?>>(
+            Expression.Assign(Expression.Property(setterEntity, property), valueToAssign),
+            setterEntity,
+            setterValue).Compile();
+
+        return new WallClockAccessor(getter, setter);
+    }
+
+    private static readonly ConcurrentDictionary<Type, WallClockAccessor[]> WallClockAccessors = new();
+
+    private sealed class WallClockAccessor(
+        Func<TEntity, DateTime?> getValue,
+        Action<TEntity, DateTime?> setValue)
+    {
+        public Func<TEntity, DateTime?> GetValue { get; } = getValue;
+
+        public Action<TEntity, DateTime?> SetValue { get; } = setValue;
+    }
 
     private static readonly PropertyInfo IdProperty =
         typeof(Entity<TKey>).GetProperty(nameof(Entity<TKey>.Id))!;
+
+    private static readonly ParameterExpression IdEntityParameter =
+        Expression.Parameter(typeof(TEntity), "entity");
+
+    private static readonly Expression IdPropertyExpression =
+        Expression.Property(IdEntityParameter, IdProperty);
 
     /// <summary>
     /// 用主键构造表达式条件。手写 <see cref="Expression.Equal(Expression, Expression)"/> 是为了支持任意 TKey
@@ -376,12 +418,11 @@ public class SqlSugarRepository<TEntity, TKey> : ISqlSugarRepository<TEntity, TK
     /// </summary>
     private static Expression<Func<TEntity, bool>> BuildIdPredicate(TKey id)
     {
-        var entity = Expression.Parameter(typeof(TEntity), "entity");
         var body = Expression.Equal(
-            Expression.Property(entity, IdProperty),
+            IdPropertyExpression,
             Expression.Constant(id, typeof(TKey)));
 
-        return Expression.Lambda<Func<TEntity, bool>>(body, entity);
+        return Expression.Lambda<Func<TEntity, bool>>(body, IdEntityParameter);
     }
 
     /// <summary>插入前准备：补齐主键，并按 EF 侧语义填充审计人字段。</summary>
