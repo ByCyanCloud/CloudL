@@ -33,30 +33,10 @@ public static class ProjectSqlSugarModule
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        var connectionString = configuration.GetConnectionString("Default");
-        if (string.IsNullOrWhiteSpace(connectionString))
+        // SqlSugarOptions 从 SqlSugar 配置节绑定；连接串缺失时框架回退到 ConnectionStrings:Default。
+        services.AddCloudLSqlSugar(configuration, options =>
         {
-            throw new InvalidOperationException(
-                "未配置数据库连接串：ConnectionStrings:Default。请在 appsettings、用户机密或环境变量中配置。");
-        }
-
-        var dbType = configuration["SqlSugar:DbType"];
-        if (string.IsNullOrWhiteSpace(dbType))
-            dbType = "PostgreSQL";
-
-        var isAutoToUpper = ReadBool(configuration, "SqlSugar:IsAutoToUpper", true);
-        var enableInitTables = ReadBool(configuration, "SqlSugar:EnableInitTables", false);
-        var enableSqlLog = ReadBool(configuration, "SqlSugar:EnableSqlLog", false);
-
-        services.AddCloudLSqlSugar(options =>
-        {
-            options.ConnectionString = connectionString;
-            options.DbType = dbType;
-            options.IsAutoToUpper = isAutoToUpper;
-            options.EnableInitTables = enableInitTables;
-            options.EnableSqlLog = enableSqlLog;
-
-            if (enableInitTables)
+            if (options.EnableInitTables)
             {
                 options.InitTablesEntityTypes.Add(typeof(User));
                 options.InitTablesEntityTypes.Add(typeof(Role));
@@ -69,7 +49,4 @@ public static class ProjectSqlSugarModule
 
         return services;
     }
-
-    private static bool ReadBool(IConfiguration configuration, string key, bool defaultValue) =>
-        bool.TryParse(configuration[key], out var value) ? value : defaultValue;
 }

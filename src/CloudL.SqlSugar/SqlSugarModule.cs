@@ -1,6 +1,7 @@
 using CloudL.Domain.Repositories;
 using CloudL.Domain.Shared.Persistence;
 using CloudL.Domain.Shared.Time;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -29,10 +30,100 @@ public static class SqlSugarModule
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configure);
 
-        EnsureNoOtherPersistenceProvider(services);
+        var options = new SqlSugarOptions();
+        configure(options);
+
+        return AddCloudLSqlSugarCore(services, options, configureConnection: null);
+    }
+
+    /// <summary>
+    /// 注册 SqlSugar，并允许在框架默认配置完成后追加 <see cref="ConnectionConfig"/> 原生配置。
+    /// </summary>
+    /// <remarks>
+    /// <para><paramref name="configureConnection"/> 在框架设置连接、列约定与 Guid 选项之后调用；
+    /// 可追加 <see cref="ConnectionConfig.MoreSettings"/>、Aop 事件、外部服务等 SqlSugar 原生配置。
+    /// 请<strong>修改现有对象</strong>（例如 <c>connection.AopEvents ??= new AopEvents()</c>）而不是整体替换
+    /// 框架已配置的 <see cref="ConnectionConfig.ConfigureExternalServices"/>，否则会丢失列约定。</para>
+    /// <para>若启用了达梦二进制 Guid 的 SQL 兼容重写，业务在钩子中设置的
+    /// <see cref="AopEvents.OnExecutingChangeSql"/> 会与框架重写<strong>自动组合</strong>：
+    /// 框架先做 Guid 兼容改写，再调用业务回调，因此不需要（也不应）手动保存框架回调。</para>
+    /// </remarks>
+    /// <param name="services">服务集合。</param>
+    /// <param name="configure">SqlSugarOptions 配置委托。</param>
+    /// <param name="configureConnection">框架默认配置完成后的 ConnectionConfig 扩展钩子。</param>
+    public static IServiceCollection AddCloudLSqlSugar(
+        this IServiceCollection services,
+        Action<SqlSugarOptions> configure,
+        Action<ConnectionConfig> configureConnection)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configure);
+        ArgumentNullException.ThrowIfNull(configureConnection);
 
         var options = new SqlSugarOptions();
         configure(options);
+
+        return AddCloudLSqlSugarCore(services, options, configureConnection);
+    }
+
+    /// <summary>
+    /// 从配置节（默认 <c>SqlSugar</c>）绑定 <see cref="SqlSugarOptions"/> 并注册 SqlSugar。
+    /// </summary>
+    /// <remarks>
+    /// <para>配置节中的 <c>ConnectionString</c> 优先；未配置时回退到 <c>ConnectionStrings:Default</c>。
+    /// 可选 <paramref name="configure"/> 在绑定之后执行，可用于添加无法从配置绑定的
+    /// <see cref="SqlSugarOptions.InitTablesEntityTypes"/> 或覆盖绑定值。</para>
+    /// <para>例如：<c>SqlSugar:DbType=Dm</c>、<c>SqlSugar:GuidStorage:Identifiers=Binary16</c>。</para>
+    /// </remarks>
+    public static IServiceCollection AddCloudLSqlSugar(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        Action<SqlSugarOptions>? configure = null,
+        Action<ConnectionConfig>? configureConnection = null,
+        string sectionName = SqlSugarOptions.SectionName)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sectionName);
+
+        var options = BindOptions(configuration, sectionName);
+        configure?.Invoke(options);
+
+        return AddCloudLSqlSugarCore(services, options, configureConnection);
+    }
+
+    /// <summary>
+    /// 从指定名称的配置节绑定 <see cref="SqlSugarOptions"/> 并注册 SqlSugar。
+    /// </summary>
+    public static IServiceCollection AddCloudLSqlSugar(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        string sectionName)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sectionName);
+
+        return AddCloudLSqlSugarCore(services, BindOptions(configuration, sectionName), configureConnection: null);
+    }
+
+    private static SqlSugarOptions BindOptions(IConfiguration configuration, string sectionName)
+    {
+        var options = new SqlSugarOptions();
+        configuration.GetSection(sectionName).Bind(options);
+
+        if (string.IsNullOrWhiteSpace(options.ConnectionString))
+            options.ConnectionString = configuration.GetConnectionString("Default") ?? string.Empty;
+
+        return options;
+    }
+
+    private static IServiceCollection AddCloudLSqlSugarCore(
+        IServiceCollection services,
+        SqlSugarOptions options,
+        Action<ConnectionConfig>? configureConnection)
+    {
+        EnsureNoOtherPersistenceProvider(services);
 
         if (string.IsNullOrWhiteSpace(options.ConnectionString))
             throw new InvalidOperationException("SqlSugar 连接字符串未配置（SqlSugarOptions.ConnectionString）。");
@@ -57,13 +148,24 @@ public static class SqlSugarModule
             }
         };
 
+        // 在框架默认配置完成后执行扩展钩子：业务可追加 SqlSugar 原生配置（AOP/MoreSettings/外部服务等）。
+        configureConnection?.Invoke(connectionConfig);
+
         // 只有达梦启用二进制 Guid 转换器且需要兼容时才挂 SQL 重写；默认 Char36 项目不安装，行为与旧版一致。
         if (guidStoragePlan.RewritesSql)
         {
             var compatibility = new SqlSugarGuidCompatibility(options.GuidStorage, textGuidColumnNames);
-            connectionConfig.AopEvents = new AopEvents
+
+            // 钩子可能已设置业务 AOP；先取出再组合，保证框架的 Guid 改写总在业务回调之前执行，
+            // 业务通过普通赋值即可注册回调，无需知晓/保存框架内部回调。
+            var userSqlRewrite = connectionConfig.AopEvents?.OnExecutingChangeSql;
+            connectionConfig.AopEvents ??= new AopEvents();
+            connectionConfig.AopEvents.OnExecutingChangeSql = (sql, parameters) =>
             {
-                OnExecutingChangeSql = compatibility.Rewrite
+                var rewritten = compatibility.Rewrite(sql, parameters);
+                return userSqlRewrite is null
+                    ? rewritten
+                    : userSqlRewrite(rewritten.Key, rewritten.Value);
             };
         }
 

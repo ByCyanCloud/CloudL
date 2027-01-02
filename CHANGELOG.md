@@ -1,3 +1,23 @@
+## [Unreleased]
+
+### 变更
+
+- **`CloudL.SqlSugar` 增加 `IConfiguration` 绑定与 `ConnectionConfig` 原生扩展钩子**：
+  新增 `AddCloudLSqlSugar(IConfiguration, ...)` 重载（默认 `SqlSugar` 配置节，可指定节名；`ConnectionString`
+  未配置时回退到 `ConnectionStrings:Default`，并保留绑定后的 `Action<SqlSugarOptions>` 回调）。新增
+  `AddCloudLSqlSugar(..., Action<ConnectionConfig>)` 重载，在框架默认配置完成后允许追加 `MoreSettings`、AOP、
+  外部服务等 SqlSugar 原生设置。模板 `ProjectSqlSugarModule` 改用配置绑定重载。
+- **修复达梦二进制 Guid 与业务 AOP 的组合方式**：启用 SQL 兼容重写时，框架自动先执行 Guid 改写，再调用业务在
+  `ConnectionConfig` 钩子中设置的 `AopEvents.OnExecutingChangeSql` 回调，业务无需再手动保存/包装框架回调；
+  其它 AOP 字段不受影响。
+
+### 迁移影响
+
+- 新增重载是增量 API，现有 `AddCloudLSqlSugar(Action<SqlSugarOptions>)` 行为不变，无需迁移。
+- 使用新 `ConnectionConfig` 钩子时，不要整体替换 `ConfigureExternalServices` 或 `EntityService`，否则会丢失框架列约定；
+  只应修改现有对象/属性或追加 AOP 回调。若此前业务自行组合过 `OnExecutingChangeSql`，请避免再手动包装，改用钩子。
+- 模板中的 SqlSugar 配置继续使用相同的 `SqlSugar:*` 键和 `ConnectionStrings:Default`；无需改配置节结构。
+
 ## [0.9.0] - 2026-12-28
 
 ### 变更

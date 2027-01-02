@@ -297,6 +297,33 @@ services.AddCloudLEntityFrameworkCore<AppDbContext>(options =>
   `IContextRepository<TContext, TEntity, TKey>` / `IContextUnitOfWork<TContext>` 访问，有独立事务边界。
   同一 `TContext` 重复注册仍会抛异常。
 
+## SqlSugar 配置绑定与原生扩展钩子
+
+`AddCloudLSqlSugar` 支持直接绑定 `SqlSugar` 配置节，也可在框架默认配置完成后追加 SqlSugar 原生配置：
+
+```csharp
+services.AddCloudLSqlSugar(
+    configuration,
+    options =>
+    {
+        // 绑定之后可补上无法从配置绑定的内容（例如 InitTablesEntityTypes）
+    },
+    connection =>
+    {
+        // 框架默认配置完成后执行：可追加 AOP、MoreSettings 等
+        connection.AopEvents ??= new AopEvents();
+        connection.AopEvents.OnExecutingChangeSql = (sql, parameters) => (sql, parameters);
+    });
+```
+
+- `SqlSugar` 配置节中的 `ConnectionString` 优先；未配置时回退到 `ConnectionStrings:Default`。
+  `DbType`、`IsAutoToUpper`、`EnableInitTables`、`EnableSqlLog`、`GuidStorage:*` 等属性均可从该节绑定。
+- `AddCloudLSqlSugar(configuration, "CustomSqlSugar")` 可指定自定义配置节名。
+- 扩展钩子在框架设置连接、列约定与 Guid 选项之后执行；**请修改现有对象或属性**，不要整体替换
+  `ConfigureExternalServices`（否则会丢失框架列约定）。
+- 达梦二进制 Guid 模式下，业务在钩子中设置的 `AopEvents.OnExecutingChangeSql` 会与框架自动组合：
+  框架先执行 Guid 兼容改写，再调用业务回调；无需手动保存框架回调。
+
 ## SqlSugar 二进制 Guid 存储（可选）
 
 `CloudL.SqlSugar` 默认保持历史行为：达梦 / MySQL 的 Guid 列是 36 位字符，PostgreSQL / SQL Server 是原生 UUID。

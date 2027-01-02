@@ -8,6 +8,9 @@ namespace CloudL.SqlSugar;
 /// </summary>
 public sealed class SqlSugarOptions
 {
+    /// <summary>配置节名称（<c>SqlSugar</c>）。</summary>
+    public const string SectionName = "SqlSugar";
+
     /// <summary>连接字符串。</summary>
     public string ConnectionString { get; set; } = string.Empty;
 

@@ -158,7 +158,7 @@
 
 - 🔒 数据库约定与配置键 → 只在 major 动，且必须写迁移说明；
 - ⛔ 公开类型/成员/接口 → 由 ApiCompat 拦，破了就要在抑制文件里登记**理由**；
-- 行为契约 → 先改框架测试（306 个用例：297 个离线通过 + 9 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
+- 行为契约 → 先改框架测试（311 个用例：302 个离线通过 + 9 个达梦用例需 `CLOUDL_DM_CONNECTION` 才跑）再改实现，让测试替你通知用户；
 - 模板生成的文件 → 改动要能被第 4 步的比对脚本发现（保持文件路径稳定，别随意重命名）；
 - 框架与模板**共同引用**的第三方包（如 `Serilog.AspNetCore`）→ 两边必须同步升级。
 
@@ -234,6 +234,18 @@ services.AddCloudLSqlSugar(options =>
 
 注册后可用 `IRepository<,>` / `IUnitOfWork`（与 EF 版**同一份契约**）以及 `ISqlSugarClient`。
 
+### 配置绑定与 ConnectionConfig 钩子
+
+`AddCloudLSqlSugar` 除代码配置外提供两个增量入口：
+
+- `AddCloudLSqlSugar(configuration, ...)` 从配置节（默认 `SqlSugar`，可指定节名）绑定 `SqlSugarOptions`；
+  配置节未提供 `ConnectionString` 时回退到 `ConnectionStrings:Default`。绑定后可继续执行
+  `Action<SqlSugarOptions>` 回调（用于补充无法直接绑定的 `InitTablesEntityTypes` 或覆盖绑定值）。
+- `AddCloudLSqlSugar(..., Action<ConnectionConfig> configureConnection)` 在框架设置连接、列约定和 Guid 选项之后调用，
+  可追加 `ConnectionConfig` 字段（`MoreSettings`、AOP 事件、外部服务等）。请修改已有对象/属性，不要整体替换
+  `ConfigureExternalServices`（会丢失框架的 `EntityService` 列约定）。
+- 这两个入口都是新增重载，原有 `AddCloudLSqlSugar(Action<SqlSugarOptions>)` 行为不变。
+
 ### 与 EF 版的固有差异（务必先读）
 
 | # | 差异 | 影响 |
@@ -293,7 +305,10 @@ services.AddCloudLSqlSugar(options =>
 - **可空 Guid 比较**：SqlSugar 对带转换器的 `x.NullableFk == null` 会生成 `col = @__guid_N` + NULL 参数（三值逻辑下永不匹配）。`NormalizeNullableGuidComparisons` 默认 `true`，仅在达梦启用二进制转换器时安装：只在 WHERE 条件范围内把空 `@__guid_N` 的 `=` / `<>` / `!=` 改写为 `IS NULL` / `IS NOT NULL`。扫描器忽略字符串、带引号标识符与注释中的 `WHERE`，范围覆盖包装查询（如 `ExistsAsync` 的分页子查询）、CTE 和子查询中的 WHERE，在匹配右括号或同层 `GROUP BY` / `ORDER BY` / `HAVING` / `UNION` / `LIMIT` 等子句处结束；SET 赋值、VALUES、ON 等其它位置不受影响。
 - **旧 raw SQL 参数兼容**：`ConvertRawSqlGuidParameters` 默认 `false`。开启后通过 `OnExecutingChangeSql` 把 Guid 参数转成 16 字节并设置 `DbType = Binary` / `Size = 16`；**仅支持达梦且 `Identifiers = Binary16`**，其它 provider 或 Dm + `Identifiers = Char36` 配置会启动失败。仍为文本的 `Audit` / `RowVersion` 参数按名称跳过（如 `@CreatedBy`、`@ExpectedRowVersion`、`@RowVersion0`）；模型映射时登记的所有文本 Guid 列（含显式 opt-out 列）也按属性名 / 列名跳过（参数名可带 SqlSugar 的数字后缀，如 `LegacyId0`；登记发生在模型首次映射时，若首条 raw SQL 早于模型映射访问文本 opt-out 列，请显式传二进制参数）。参数名若与属性 / 列名完全无关（例如把文本 `created_by` 参数命名为 `@ActorId`），仍可能被误转，因此新代码应优先用仓储 / 表达式或显式传 `GuidBinaryConverter.ToBytes(guid)`。参数匹配也作用于 ORM 自动生成的 Guid 参数；达梦测试覆盖了 raw SQL 更新、DTO / 实体映射、显式 opt-out 列和 ORM 更新在开启该开关时的组合。
 - **直接使用 SqlSugar 的边界**：`.InSingleAsync(guid)`、`.In(guid)`、绕过仓储的 `Deleteable(entity)` 可能生成带连字符 UUID 的内联字面量或未转换 Guid 参数，框架不提供全局字面量改写；请走 `IRepository` / 表达式查询。`SqlQueryAsync<Guid>` 直接读取二进制列不可用（标量结果不经过列转换器）：用 `SELECT RAWTOHEX("id") ...` 后 `Guid.Parse`，或用 `byte[]` + `GuidBinaryConverter.FromBytes`；raw SQL 映射到实体 / DTO 时转换器生效。
-- **AOP 占用**：达梦二进制模式需要 SQL 兼容重写时（默认 `NormalizeNullableGuidComparisons = true` 即会启用）会占用 `ConnectionConfig.AopEvents.OnExecutingChangeSql`；若业务需要自定义该事件，请组合框架回调，不要直接覆盖。
+- **AOP 组合**：达梦二进制模式需要 SQL 兼容重写时（默认 `NormalizeNullableGuidComparisons = true` 即会启用），
+  框架会把 `ConnectionConfig.AopEvents.OnExecutingChangeSql` 包装为：先执行 Guid 兼容改写，再调用业务通过
+  `ConnectionConfig` 钩子设置的 `OnExecutingChangeSql` 回调。业务只需在该钩子中正常赋值，无需保存或手动组合框架回调；
+  其它 `AopEvents` 字段不受影响。不要整体替换 `ConfigureExternalServices.EntityService`。
 - **测试覆盖**：`DmBinaryGuidTests`（5 个真库用例：列约定与显式类型、仓储 CRUD / 可空比较 / 乐观锁 / 删除、raw SQL 参数与 DTO 映射、全部角色二进制、标识列文本 + 审计 / RowVersion 二进制）与 `SqlSugarGuidStorageTests`（40 个离线用例：默认值、转换器、启动校验、列角色与兼容重写）。另补默认路径 Data AOP 与仓储键回归（`SqlSugarRepositoryKeyTests`、`SqlSugarDomainEventTests`）。
 
 ---
